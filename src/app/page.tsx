@@ -1,0 +1,171 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Categoria, FiltrosBusca, Loja, Promocao } from '@/lib/types'
+import { CardPromocao } from '@/components/CardPromocao'
+import { FiltrosBuscaComp } from '@/components/FiltrosBusca'
+import { createClient } from '@/lib/supabase/client'
+
+const PAGINA_SIZE = 24
+
+const filtrosIniciais: FiltrosBusca = {
+  busca: '',
+  categoriaId: '',
+  lojaId: '',
+  ordem: 'recente',
+}
+
+export default function Home() {
+  const supabase = useMemo(() => createClient(), [])
+  const [promocoes, setPromocoes] = useState<Promocao[]>([])
+  const [categorias, setCategorias] = useState<Categoria[]>([])
+  const [lojas, setLojas] = useState<Loja[]>([])
+  const [filtros, setFiltros] = useState<FiltrosBusca>(filtrosIniciais)
+  const [carregando, setCarregando] = useState(true)
+  const [carregandoMais, setCarregandoMais] = useState(false)
+  const [temMais, setTemMais] = useState(true)
+  const offset = useRef(0)
+  const sentinelRef = useRef<HTMLDivElement>(null)
+
+  // Carrega listas de filtros (pequenas, carrega uma vez)
+  useEffect(() => {
+    Promise.all([
+      supabase.from('categorias').select('id, nome').order('nome'),
+      supabase.from('lojas').select('id, nome').order('nome'),
+    ]).then(([{ data: cats }, { data: ljs }]) => {
+      setCategorias((cats as Categoria[]) ?? [])
+      setLojas((ljs as Loja[]) ?? [])
+    })
+  }, [supabase])
+
+  // Monta a query aplicando filtros ativos
+  const montarQuery = useCallback(
+    (off: number) => {
+      let q = supabase
+        .from('promocoes')
+        .select(
+          'id, produto, preco, preco_de, link, loja_id, categoria_id, data_criacao, variante, lojas(nome), categorias(nome)'
+        )
+        .not('preco', 'is', null)
+        .range(off, off + PAGINA_SIZE - 1)
+
+      if (filtros.busca.trim()) {
+        q = q.ilike('produto', `%${filtros.busca.trim()}%`)
+      }
+      if (filtros.categoriaId) {
+        q = q.eq('categoria_id', Number(filtros.categoriaId))
+      }
+      if (filtros.lojaId) {
+        q = q.eq('loja_id', Number(filtros.lojaId))
+      }
+
+      if (filtros.ordem === 'recente') {
+        q = q.order('data_criacao', { ascending: false })
+      } else if (filtros.ordem === 'menor_preco') {
+        q = q.order('preco', { ascending: true })
+      } else {
+        // Maior desconto: proxy via preco_de alto e preco baixo
+        q = q
+          .not('preco_de', 'is', null)
+          .order('preco_de', { ascending: false })
+          .order('preco', { ascending: true })
+      }
+
+      return q
+    },
+    [supabase, filtros]
+  )
+
+  // Recarrega do zero quando filtros mudam
+  useEffect(() => {
+    setCarregando(true)
+    setTemMais(true)
+    offset.current = 0
+
+    montarQuery(0).then(({ data }) => {
+      const lista = (data as Promocao[]) ?? []
+      setPromocoes(lista)
+      setTemMais(lista.length === PAGINA_SIZE)
+      offset.current = lista.length
+      setCarregando(false)
+    })
+  }, [montarQuery])
+
+  // Carrega próxima página (infinite scroll)
+  const carregarMais = useCallback(async () => {
+    if (carregandoMais || !temMais) return
+    setCarregandoMais(true)
+    const { data } = await montarQuery(offset.current)
+    const lista = (data as Promocao[]) ?? []
+    setCarregandoMais(false)
+    if (lista.length === 0) { setTemMais(false); return }
+    setPromocoes((prev) => [...prev, ...lista])
+    setTemMais(lista.length === PAGINA_SIZE)
+    offset.current += lista.length
+  }, [carregandoMais, temMais, montarQuery])
+
+  // IntersectionObserver dispara carregarMais quando sentinel entra na tela
+  useEffect(() => {
+    const obs = new IntersectionObserver(
+      (entries) => { if (entries[0].isIntersecting) carregarMais() },
+      { threshold: 0.1 }
+    )
+    const el = sentinelRef.current
+    if (el) obs.observe(el)
+    return () => obs.disconnect()
+  }, [carregarMais])
+
+  return (
+    <div>
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold mb-1">
+          <span className="text-[#00c853]">📡</span> Promoções ao vivo
+        </h1>
+        <p className="text-sm text-gray-500">
+          Capturadas automaticamente de grupos do Telegram
+        </p>
+      </div>
+
+      <FiltrosBuscaComp
+        categorias={categorias}
+        lojas={lojas}
+        filtros={filtros}
+        onChange={setFiltros}
+      />
+
+      {carregando ? (
+        // Skeleton loading
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div
+              key={i}
+              className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-4 h-52 animate-pulse"
+            />
+          ))}
+        </div>
+      ) : promocoes.length === 0 ? (
+        <div className="text-center py-20 text-gray-500">
+          Nenhuma promoção encontrada para esses filtros.
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {promocoes.map((p) => (
+              <CardPromocao key={p.id} promo={p} />
+            ))}
+          </div>
+
+          {/* Sentinel de infinite scroll */}
+          <div ref={sentinelRef} className="h-16 flex items-center justify-center mt-4">
+            {carregandoMais && (
+              <span className="text-sm text-gray-500">Carregando mais...</span>
+            )}
+            {!temMais && promocoes.length > 0 && (
+              <span className="text-sm text-gray-600">— fim dos resultados —</span>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
