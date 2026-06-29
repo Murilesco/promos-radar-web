@@ -41,7 +41,8 @@ export default function Home() {
   // Monta a query aplicando filtros ativos
   const montarQuery = useCallback(
     (off: number) => {
-      let q = supabase
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let q: any = supabase
         .from('promocoes')
         .select(
           'id, produto, preco, preco_de, link, loja_id, categoria_id, data_criacao, variante, lojas(nome), categorias(nome)'
@@ -82,8 +83,8 @@ export default function Home() {
     setTemMais(true)
     offset.current = 0
 
-    montarQuery(0).then(({ data }) => {
-      const lista = (data as Promocao[]) ?? []
+    montarQuery(0).then(({ data }: { data: unknown }) => {
+      const lista = (data as unknown as Promocao[]) ?? []
       setPromocoes(lista)
       setTemMais(lista.length === PAGINA_SIZE)
       offset.current = lista.length
@@ -96,7 +97,7 @@ export default function Home() {
     if (carregandoMais || !temMais) return
     setCarregandoMais(true)
     const { data } = await montarQuery(offset.current)
-    const lista = (data as Promocao[]) ?? []
+    const lista = (data as unknown as Promocao[]) ?? []
     setCarregandoMais(false)
     if (lista.length === 0) { setTemMais(false); return }
     setPromocoes((prev) => [...prev, ...lista])
