@@ -70,3 +70,16 @@ export type FiltrosBusca = {
   lojaId: string
   ordem: 'recente' | 'menor_preco' | 'maior_desconto'
 }
+
+// Espelha catalogo_produtos do SQLite local (banco/promos.db) — não existe
+// no Supabase. id = null significa produto ainda não salvo (criado na hora
+// pelo fluxo de "novo alerta com curadoria").
+export type ProdutoCatalogo = {
+  id: number | null
+  nome_canonico: string
+  categoria: string
+  subcategoria: string
+  marca: string
+  linha: string
+  variante: string
+}

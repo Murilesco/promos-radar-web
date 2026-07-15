@@ -8,6 +8,13 @@ const nextConfig = {
       },
     ],
   },
+  // pdfkit lê arquivos de fonte (.afm) do disco em caminho relativo ao pacote
+  // — se o webpack empacotar o código, esse caminho quebra (ENOENT). Mantendo
+  // como pacote externo, ele é carregado via require() normal do Node.
+  // better-sqlite3 entra pelo mesmo motivo (binário nativo).
+  experimental: {
+    serverComponentsExternalPackages: ['pdfkit', 'better-sqlite3'],
+  },
 }
 
 export default nextConfig
