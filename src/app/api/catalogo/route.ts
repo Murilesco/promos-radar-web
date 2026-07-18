@@ -1,22 +1,13 @@
 import { NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
 
 export const dynamic = 'force-dynamic'
 
-// better-sqlite3 precisa do binário nativo do SO e do arquivo local do banco
-// (G:\Meu Drive\VS Code\promos-radar\banco\promos.db) — só existe nesta
-// máquina. Na Vercel (serverless) essas rotas respondem 501 em vez de
-// derrubar a função.
-const RODANDO_NA_VERCEL = Boolean(process.env.VERCEL)
-
-const CAMINHO_SQLITE =
-  process.env.PROMOS_RADAR_SQLITE_PATH ?? 'G:\\Meu Drive\\VS Code\\promos-radar\\banco\\promos.db'
-
-// require() dinâmico (não import no topo do arquivo): evita que o Next
-// tente resolver/empacotar o binário nativo em builds onde ele não existe.
-function abrirBanco() {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const Database = require('better-sqlite3')
-  return new Database(CAMINHO_SQLITE, { fileMustExist: true })
+// Client com a service_role key — roda só no servidor. O catálogo foi
+// migrado do SQLite local para o Supabase (2026-07), então esta rota não
+// depende mais do computador local nem do better-sqlite3.
+function criarClienteServico() {
+  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 }
 
 interface ProdutoCatalogoPayload {
@@ -29,12 +20,8 @@ interface ProdutoCatalogoPayload {
   variante?: string
 }
 
-// GET /api/catalogo?q=termo — busca produtos no catálogo local por nome
+// GET /api/catalogo?q=termo — busca produtos no catálogo (Supabase) por nome
 export async function GET(request: Request) {
-  if (RODANDO_NA_VERCEL) {
-    return NextResponse.json({ erro: 'Funcionalidade disponível apenas localmente' }, { status: 501 })
-  }
-
   const { searchParams } = new URL(request.url)
   const termo = (searchParams.get('q') ?? '').trim()
 
@@ -42,32 +29,24 @@ export async function GET(request: Request) {
     return NextResponse.json({ produtos: [] })
   }
 
-  try {
-    const db = abrirBanco()
-    const produtos = db
-      .prepare(
-        `SELECT id, nome_canonico, categoria, subcategoria, marca, linha, variante
-         FROM catalogo_produtos
-         WHERE nome_canonico LIKE ?
-         ORDER BY nome_canonico
-         LIMIT 30`
-      )
-      .all(`%${termo}%`)
-    db.close()
+  const supabase = criarClienteServico()
+  const { data, error } = await supabase
+    .from('catalogo_produtos')
+    .select('id, nome_canonico, categoria, subcategoria, marca, linha, variante')
+    .ilike('nome_canonico', `%${termo}%`)
+    .order('nome_canonico')
+    .limit(30)
 
-    return NextResponse.json({ produtos })
-  } catch (erro) {
-    console.error('Erro ao buscar catálogo:', erro)
-    return NextResponse.json({ erro: 'Erro ao consultar o catálogo local' }, { status: 500 })
+  if (error) {
+    console.error('Erro ao buscar catálogo:', error)
+    return NextResponse.json({ erro: 'Erro ao consultar o catálogo' }, { status: 500 })
   }
+
+  return NextResponse.json({ produtos: data ?? [] })
 }
 
-// POST /api/catalogo — cria (sem id) ou atualiza (com id) um produto no catálogo local
+// POST /api/catalogo — cria (sem id) ou atualiza (com id) um produto no catálogo
 export async function POST(request: Request) {
-  if (RODANDO_NA_VERCEL) {
-    return NextResponse.json({ erro: 'Funcionalidade disponível apenas localmente' }, { status: 501 })
-  }
-
   const body = (await request.json()) as ProdutoCatalogoPayload
   const nomeCanonico = body.nome_canonico?.trim()
 
@@ -75,43 +54,37 @@ export async function POST(request: Request) {
     return NextResponse.json({ erro: 'nome_canonico é obrigatório' }, { status: 400 })
   }
 
-  const categoria = body.categoria ?? ''
-  const subcategoria = body.subcategoria ?? ''
-  const marca = body.marca ?? ''
-  const linha = body.linha ?? ''
-  const variante = body.variante ?? ''
+  const registro = {
+    nome_canonico: nomeCanonico,
+    categoria: body.categoria || null,
+    subcategoria: body.subcategoria || null,
+    marca: body.marca || null,
+    linha: body.linha || null,
+    variante: body.variante || null,
+  }
+
+  const supabase = criarClienteServico()
 
   try {
-    const db = abrirBanco()
-    let produtoId = body.id ?? null
-
-    if (produtoId) {
-      db.prepare(
-        `UPDATE catalogo_produtos
-         SET nome_canonico = ?, categoria = ?, subcategoria = ?, marca = ?, linha = ?, variante = ?
-         WHERE id = ?`
-      ).run(nomeCanonico, categoria, subcategoria, marca, linha, variante, produtoId)
-    } else {
-      // INSERT OR IGNORE: nome_canonico é UNIQUE — se já existir (corrida com
-      // outro usuário confirmando o mesmo produto novo), reaproveita o id
-      db.prepare(
-        `INSERT OR IGNORE INTO catalogo_produtos
-           (nome_canonico, categoria, subcategoria, marca, linha, variante)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      ).run(nomeCanonico, categoria, subcategoria, marca, linha, variante)
-
-      const linhaCriada = db
-        .prepare(`SELECT id FROM catalogo_produtos WHERE nome_canonico = ?`)
-        .get(nomeCanonico) as { id: number } | undefined
-
-      produtoId = linhaCriada?.id ?? null
+    if (body.id) {
+      const { error } = await supabase.from('catalogo_produtos').update(registro).eq('id', body.id)
+      if (error) throw error
+      return NextResponse.json({ id: body.id })
     }
 
-    db.close()
+    // upsert por nome_canonico: se outro usuário já criou o mesmo produto
+    // nesse meio tempo (UNIQUE em nome_canonico), reaproveita o id existente
+    // em vez de duplicar
+    const { data, error } = await supabase
+      .from('catalogo_produtos')
+      .upsert(registro, { onConflict: 'nome_canonico' })
+      .select('id')
+      .single()
 
-    return NextResponse.json({ id: produtoId })
+    if (error) throw error
+    return NextResponse.json({ id: data?.id ?? null })
   } catch (erro) {
     console.error('Erro ao salvar produto no catálogo:', erro)
-    return NextResponse.json({ erro: 'Erro ao salvar produto no catálogo local' }, { status: 500 })
+    return NextResponse.json({ erro: 'Erro ao salvar produto no catálogo' }, { status: 500 })
   }
 }
