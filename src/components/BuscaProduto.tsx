@@ -1,10 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import type { ProdutoCatalogo } from '@/lib/types'
+import type { ProdutoCatalogo, Promocao } from '@/lib/types'
 
 interface Props {
-  onConfirmar: (produto: ProdutoCatalogo) => void
+  onConfirmar: (produto: ProdutoCatalogo, anunciosOrfaos?: Promocao[]) => void
 }
 
 const inputClass =
@@ -33,11 +33,14 @@ export function BuscaProduto({ onConfirmar }: Props) {
   const [jaBuscou, setJaBuscou] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [formulario, setFormulario] = useState<ProdutoCatalogo | null>(null)
+  const [anunciosOrfaos, setAnunciosOrfaos] = useState<Promocao[]>([])
+  const [buscandoOrfaos, setBuscandoOrfaos] = useState(false)
 
   async function buscar() {
     if (!termo.trim()) return
     setBuscando(true)
     setErro(null)
+    setAnunciosOrfaos([])
     try {
       const resposta = await fetch(`/api/catalogo?q=${encodeURIComponent(termo.trim())}`)
       const dados = await resposta.json()
@@ -46,12 +49,32 @@ export function BuscaProduto({ onConfirmar }: Props) {
         setResultados([])
       } else {
         setResultados(dados.produtos ?? [])
+        // Nenhum produto no catálogo: busca anúncios órfãos com esse termo,
+        // pra já mostrar o que existe e vincular ao criar o produto novo
+        if (!dados.produtos || dados.produtos.length === 0) {
+          buscarAnunciosOrfaos(termo.trim())
+        }
       }
     } catch {
       setErro('Não foi possível buscar produtos. A busca só funciona com o app rodando localmente.')
     } finally {
       setBuscando(false)
       setJaBuscou(true)
+    }
+  }
+
+  async function buscarAnunciosOrfaos(termoBusca: string) {
+    setBuscandoOrfaos(true)
+    try {
+      const resposta = await fetch(
+        `/api/anuncios?q=${encodeURIComponent(termoBusca)}&sem_produto=true`
+      )
+      const dados = await resposta.json()
+      setAnunciosOrfaos(resposta.ok ? dados.anuncios ?? [] : [])
+    } catch {
+      setAnunciosOrfaos([])
+    } finally {
+      setBuscandoOrfaos(false)
     }
   }
 
@@ -65,7 +88,10 @@ export function BuscaProduto({ onConfirmar }: Props) {
 
   function confirmarFormulario() {
     if (!formulario || !formulario.nome_canonico.trim()) return
-    onConfirmar(formulario)
+    // Anúncios órfãos só fazem sentido pro fluxo de produto novo — se o
+    // usuário abriu o formulário pra editar um produto já existente
+    // (formulario.id definido), o Passo 2 busca pelo id_catalogo normalmente
+    onConfirmar(formulario, formulario.id ? undefined : anunciosOrfaos)
   }
 
   function atualizarCampo(campo: keyof ProdutoCatalogo, valor: string) {
@@ -164,7 +190,34 @@ export function BuscaProduto({ onConfirmar }: Props) {
       )}
 
       {jaBuscou && !buscando && resultados.length === 0 && !erro && (
-        <p className="text-sm text-gray-400">Nenhum produto encontrado para &quot;{termo}&quot;.</p>
+        <div className="space-y-3">
+          <p className="text-sm text-gray-400">Nenhum produto encontrado para &quot;{termo}&quot;.</p>
+
+          {buscandoOrfaos && (
+            <div className="h-16 bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl animate-pulse" />
+          )}
+
+          {!buscandoOrfaos && anunciosOrfaos.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-sm text-[#00c853]">
+                Encontramos {anunciosOrfaos.length} anúncio(s) com esse termo ainda sem produto
+                vinculado. Crie o produto e eles serão vinculados automaticamente.
+              </p>
+              <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl divide-y divide-[#2a2a2a] max-h-64 overflow-y-auto">
+                {anunciosOrfaos.map((anuncio) => (
+                  <div key={anuncio.id} className="p-3 text-sm flex items-center justify-between gap-3">
+                    <span className="truncate" title={anuncio.produto ?? ''}>
+                      {anuncio.produto}
+                    </span>
+                    <span className="text-gray-400 whitespace-nowrap">
+                      {anuncio.preco != null ? `R$${anuncio.preco.toFixed(2)}` : '—'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       <button className={botaoSecundario} onClick={abrirNovoProduto}>

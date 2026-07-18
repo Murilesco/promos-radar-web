@@ -6,6 +6,7 @@ import type { ProdutoCatalogo, Promocao } from '@/lib/types'
 
 interface Props {
   produto: ProdutoCatalogo
+  produtoEraNovo: boolean
   anuncios: Promocao[]
   idsDesmarcados: number[]
   userId: string
@@ -23,6 +24,7 @@ const botaoSecundario =
 // desmarcados, cria o alerta no Supabase e dispara o email de confirmação.
 export function ConfirmarAlerta({
   produto,
+  produtoEraNovo,
   anuncios,
   idsDesmarcados,
   userId,
@@ -41,21 +43,32 @@ export function ConfirmarAlerta({
     setErro(null)
 
     try {
-      // 1. Cria ou atualiza o produto no catálogo local (SQLite). Em produção
-      // (Vercel) essa rota responde 501 — nesse caso seguimos com o alerta
-      // mesmo assim, só sem o cadastro/atualização do catálogo local.
+      // 1. Cria ou atualiza o produto no catálogo. Captura o id retornado —
+      // se o produto era novo, é o id recém-gerado (precisa dele pra
+      // vincular os anúncios órfãos no passo 2 abaixo).
       const respostaCatalogo = await fetch('/api/catalogo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(produto),
       })
-      if (!respostaCatalogo.ok && respostaCatalogo.status !== 501) {
+      if (!respostaCatalogo.ok) {
         const dadosErro = await respostaCatalogo.json().catch(() => ({}))
         throw new Error(dadosErro.erro ?? 'Erro ao salvar produto no catálogo')
       }
+      const dadosCatalogo = await respostaCatalogo.json()
+      const produtoId: number | null = dadosCatalogo.id ?? produto.id
 
-      // 2. Desvincula os anúncios desmarcados pelo usuário
-      if (idsDesmarcados.length > 0) {
+      // 2. Produto novo: vincula os anúncios órfãos selecionados ao produto
+      // recém-criado. Produto existente: desvincula os anúncios desmarcados.
+      if (produtoEraNovo) {
+        if (produtoId && anunciosVinculados.length > 0) {
+          await fetch('/api/catalogo/vincular', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: anunciosVinculados.map((a) => a.id), produtoId }),
+          })
+        }
+      } else if (idsDesmarcados.length > 0) {
         await fetch('/api/catalogo/desvincular', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -104,7 +117,8 @@ export function ConfirmarAlerta({
         </p>
         {idsDesmarcados.length > 0 && (
           <p className="text-sm text-gray-400">
-            Anúncios que serão desvinculados: <span className="text-white">{idsDesmarcados.length}</span>
+            {produtoEraNovo ? 'Anúncios que ficarão sem vínculo' : 'Anúncios que serão desvinculados'}:{' '}
+            <span className="text-white">{idsDesmarcados.length}</span>
           </p>
         )}
         {userEmail && (

@@ -18,12 +18,21 @@ export function NovoAlertaWizard() {
 
   const [passo, setPasso] = useState(1)
   const [produto, setProduto] = useState<ProdutoCatalogo | null>(null)
+  const [produtoEraNovo, setProdutoEraNovo] = useState(false)
+  const [anunciosPreCarregados, setAnunciosPreCarregados] = useState<Promocao[]>([])
   const [anuncios, setAnuncios] = useState<Promocao[]>([])
   const [idsDesmarcados, setIdsDesmarcados] = useState<number[]>([])
   const [sucesso, setSucesso] = useState(false)
 
-  function handleProdutoConfirmado(produtoConfirmado: ProdutoCatalogo) {
+  function handleProdutoConfirmado(produtoConfirmado: ProdutoCatalogo, anunciosOrfaos?: Promocao[]) {
     setProduto(produtoConfirmado)
+    // Guarda se o produto era novo no momento da confirmação (id null) — é
+    // essa condição que decide se o Passo 3 deve VINCULAR os anúncios
+    // selecionados (produto novo) ou DESVINCULAR os desmarcados (produto já
+    // existente). Precisa ser capturado aqui porque produto.id muda depois
+    // que o Passo 3 cria o produto no catálogo.
+    setProdutoEraNovo(produtoConfirmado.id == null)
+    setAnunciosPreCarregados(anunciosOrfaos ?? [])
     setPasso(2)
   }
 
@@ -86,6 +95,7 @@ export function NovoAlertaWizard() {
       {passo === 2 && produto && (
         <TabelaAnuncios
           produtoId={produto.id}
+          anunciosPreCarregados={anunciosPreCarregados}
           onConfirmar={handleAnunciosConfirmados}
           onVoltar={() => setPasso(1)}
         />
@@ -94,6 +104,7 @@ export function NovoAlertaWizard() {
       {passo === 3 && produto && (
         <ConfirmarAlerta
           produto={produto}
+          produtoEraNovo={produtoEraNovo}
           anuncios={anuncios}
           idsDesmarcados={idsDesmarcados}
           userId={user.id}

@@ -6,6 +6,10 @@ import type { Promocao } from '@/lib/types'
 
 interface Props {
   produtoId: number | null
+  // Anúncios "órfãos" (sem id_catalogo) encontrados no Passo 1 quando a
+  // busca no catálogo não achou nada — usados no lugar da busca por
+  // id_catalogo quando o produto é novo (produtoId ainda é null)
+  anunciosPreCarregados?: Promocao[]
   onConfirmar: (dados: { anuncios: Promocao[]; idsDesmarcados: number[] }) => void
   onVoltar: () => void
 }
@@ -26,37 +30,59 @@ function formatarAnoMes(dataCriacao: string | null) {
   }
 }
 
-// Passo 2 — mostra os anúncios já vinculados ao produto (Supabase) e deixa o
-// usuário desmarcar os que não pertencem a ele antes de salvar.
-export function TabelaAnuncios({ produtoId, onConfirmar, onVoltar }: Props) {
+// Passo 2 — mostra os anúncios vinculados ao produto (produto existente, via
+// Supabase) ou os anúncios órfãos pré-carregados do Passo 1 (produto novo),
+// e deixa o usuário desmarcar os que não pertencem antes de salvar.
+export function TabelaAnuncios({ produtoId, anunciosPreCarregados, onConfirmar, onVoltar }: Props) {
   const [anuncios, setAnuncios] = useState<Promocao[]>([])
   const [lojas, setLojas] = useState<Record<number, string>>({})
   const [selecionados, setSelecionados] = useState<Set<number>>(new Set())
-  const [carregando, setCarregando] = useState(produtoId != null)
+  const [carregando, setCarregando] = useState(true)
   const [pagina, setPagina] = useState(1)
 
   useEffect(() => {
-    if (produtoId == null) return
-
     const supabase = createClient()
     let ativo = true
 
     async function carregar() {
-      const [{ data: promos }, { data: lojasData }] = await Promise.all([
-        supabase
-          .from('promocoes')
-          .select('id, produto, preco, data_criacao, loja_id, link')
-          .eq('id_catalogo', produtoId)
-          .order('data_criacao', { ascending: false }),
-        supabase.from('lojas').select('id, nome'),
-      ])
+      setCarregando(true)
 
-      if (!ativo) return
+      // Produto existente: busca os anúncios já vinculados a ele
+      if (produtoId != null) {
+        const [{ data: promos }, { data: lojasData }] = await Promise.all([
+          supabase
+            .from('promocoes')
+            .select('id, produto, preco, data_criacao, loja_id, link')
+            .eq('id_catalogo', produtoId)
+            .order('data_criacao', { ascending: false }),
+          supabase.from('lojas').select('id, nome'),
+        ])
 
-      const listaPromos = (promos ?? []) as Promocao[]
-      setAnuncios(listaPromos)
-      setSelecionados(new Set(listaPromos.map((p) => p.id)))
-      setLojas(Object.fromEntries((lojasData ?? []).map((l: { id: number; nome: string }) => [l.id, l.nome])))
+        if (!ativo) return
+        const listaPromos = (promos ?? []) as Promocao[]
+        setAnuncios(listaPromos)
+        setSelecionados(new Set(listaPromos.map((p) => p.id)))
+        setLojas(Object.fromEntries((lojasData ?? []).map((l: { id: number; nome: string }) => [l.id, l.nome])))
+        setCarregando(false)
+        return
+      }
+
+      // Produto novo com anúncios órfãos encontrados no Passo 1: usa a lista
+      // já carregada, só precisa buscar os nomes das lojas pra exibir
+      if (anunciosPreCarregados && anunciosPreCarregados.length > 0) {
+        const { data: lojasData } = await supabase.from('lojas').select('id, nome')
+
+        if (!ativo) return
+        setAnuncios(anunciosPreCarregados)
+        setSelecionados(new Set(anunciosPreCarregados.map((p) => p.id)))
+        setLojas(Object.fromEntries((lojasData ?? []).map((l: { id: number; nome: string }) => [l.id, l.nome])))
+        setCarregando(false)
+        return
+      }
+
+      // Produto novo, sem anúncios órfãos encontrados
+      setAnuncios([])
+      setSelecionados(new Set())
       setCarregando(false)
     }
 
@@ -64,7 +90,7 @@ export function TabelaAnuncios({ produtoId, onConfirmar, onVoltar }: Props) {
     return () => {
       ativo = false
     }
-  }, [produtoId])
+  }, [produtoId, anunciosPreCarregados])
 
   function alternarSelecao(id: number) {
     setSelecionados((atual) => {
@@ -80,28 +106,14 @@ export function TabelaAnuncios({ produtoId, onConfirmar, onVoltar }: Props) {
     onConfirmar({ anuncios, idsDesmarcados })
   }
 
-  // Produto recém-criado: ainda não tem nenhum anúncio vinculado
-  if (produtoId == null) {
-    return (
-      <div className="space-y-4">
-        <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-6 text-center text-gray-400 text-sm">
-          Nenhum anúncio vinculado ainda — novos anúncios serão vinculados automaticamente conforme chegarem.
-        </div>
-        <div className="flex gap-3">
-          <button className={botaoSecundario} onClick={onVoltar}>
-            Voltar
-          </button>
-          <button className={botaoPrimario} onClick={() => onConfirmar({ anuncios: [], idsDesmarcados: [] })}>
-            Continuar
-          </button>
-        </div>
-      </div>
-    )
-  }
-
   if (carregando) {
     return <div className="h-40 bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl animate-pulse" />
   }
+
+  // Produto novo com anúncios pré-carregados: os marcados serão VINCULADOS
+  // ao criar o produto (sentido invertido do fluxo normal, onde os
+  // desmarcados são DESVINCULADOS de um produto já existente)
+  const eProdutoNovo = produtoId == null
 
   const totalPaginas = Math.max(1, Math.ceil(anuncios.length / ITENS_POR_PAGINA))
   const anunciosPagina = anuncios.slice((pagina - 1) * ITENS_POR_PAGINA, pagina * ITENS_POR_PAGINA)
@@ -110,10 +122,19 @@ export function TabelaAnuncios({ produtoId, onConfirmar, onVoltar }: Props) {
     <div className="space-y-4">
       {anuncios.length === 0 ? (
         <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-6 text-center text-gray-400 text-sm">
-          Nenhum anúncio vinculado a este produto ainda.
+          {eProdutoNovo
+            ? 'Nenhum anúncio vinculado ainda — novos anúncios serão vinculados automaticamente conforme chegarem.'
+            : 'Nenhum anúncio vinculado a este produto ainda.'}
         </div>
       ) : (
         <>
+          {eProdutoNovo && (
+            <div className="bg-[#00c853]/10 border border-[#00c853]/30 rounded-xl p-3 text-sm text-[#00c853]">
+              Estes anúncios ainda não têm produto vinculado — os marcados abaixo serão vinculados ao
+              produto ao salvar.
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-gray-400">
               {selecionados.size} de {anuncios.length} anúncio(s) selecionado(s)
