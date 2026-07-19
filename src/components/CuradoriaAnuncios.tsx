@@ -272,6 +272,9 @@ export function CuradoriaAnuncios() {
           {buscando ? 'Buscando...' : 'Buscar'}
         </button>
       </div>
+      <p className="text-xs text-gray-500">
+        Dica: use aspas para frase exata (&quot;Air Fryer EOS&quot;), + para incluir termo, - para excluir
+      </p>
 
       {erro && <p className="text-red-400 text-sm">{erro}</p>}
       {mensagem && <p className="text-sm text-[#00c853]">{mensagem}</p>}

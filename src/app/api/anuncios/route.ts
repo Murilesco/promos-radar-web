@@ -23,17 +23,12 @@ export async function GET(request: Request) {
   }
 
   const supabase = criarClienteServico()
-  const palavras = termo.split(/\s+/).filter(Boolean)
-
   let query = supabase
     .from('promocoes')
     .select('id, produto, preco, data_criacao, loja_id, link')
-
-  for (const palavra of palavras) {
-    query = query.ilike('produto', `%${palavra}%`)
-  }
-
-  query = query.order('data_criacao', { ascending: false }).limit(50)
+    .textSearch('produto', termo, { type: 'websearch', config: 'portuguese' })
+    .order('data_criacao', { ascending: false })
+    .limit(50)
 
   if (semProduto) {
     query = query.is('id_catalogo', null)

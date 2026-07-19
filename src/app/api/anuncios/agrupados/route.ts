@@ -25,18 +25,13 @@ export async function GET(request: Request) {
 
   const supabase = criarClienteServico()
 
-  const palavras = termo.split(/\s+/).filter(Boolean)
-
-  let queryPromos = supabase
-    .from('promocoes')
-    .select('id, produto, preco, data_criacao, loja_id, link, id_catalogo')
-
-  for (const palavra of palavras) {
-    queryPromos = queryPromos.ilike('produto', `%${palavra}%`)
-  }
-
   const [{ data: promos, error: erroPromos }, { data: lojasData }] = await Promise.all([
-    queryPromos.order('data_criacao', { ascending: false }).limit(LIMITE_ANUNCIOS),
+    supabase
+      .from('promocoes')
+      .select('id, produto, preco, data_criacao, loja_id, link, id_catalogo')
+      .textSearch('produto', termo, { type: 'websearch', config: 'portuguese' })
+      .order('data_criacao', { ascending: false })
+      .limit(LIMITE_ANUNCIOS),
     supabase.from('lojas').select('id, nome'),
   ])
 
