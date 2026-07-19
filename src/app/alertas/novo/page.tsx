@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { NovoAlertaWizard } from '@/components/NovoAlertaWizard'
+import { CuradoriaAnuncios } from '@/components/CuradoriaAnuncios'
 
 // Página protegida: redireciona para home se não autenticado
 export default async function PaginaNovoAlerta() {
@@ -12,14 +12,14 @@ export default async function PaginaNovoAlerta() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto">
+    <div className="max-w-5xl mx-auto">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold mb-1">🎯 Criar alerta com curadoria</h1>
+        <h1 className="text-2xl font-bold mb-1">🎯 Curadoria de anúncios</h1>
         <p className="text-sm text-gray-500">
-          Escolha o produto certo e revise os anúncios antes de criar o alerta.
+          Busque anúncios, vincule a produtos do catálogo e crie alertas.
         </p>
       </div>
-      <NovoAlertaWizard />
+      <CuradoriaAnuncios />
     </div>
   )
 }

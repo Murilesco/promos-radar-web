@@ -71,9 +71,9 @@ export type FiltrosBusca = {
   ordem: 'recente' | 'menor_preco' | 'maior_desconto'
 }
 
-// Espelha catalogo_produtos do SQLite local (banco/promos.db) — não existe
-// no Supabase. id = null significa produto ainda não salvo (criado na hora
-// pelo fluxo de "novo alerta com curadoria").
+// Espelha catalogo_produtos no Supabase (migrado do SQLite local em 2026-07).
+// id = null significa produto ainda não salvo (criado na hora pelo fluxo de
+// curadoria de anúncios).
 export type ProdutoCatalogo = {
   id: number | null
   nome_canonico: string
@@ -82,4 +82,30 @@ export type ProdutoCatalogo = {
   marca: string
   linha: string
   variante: string
+}
+
+// Retornado por GET /api/anuncios/agrupados — mesma forma de Promocao, mas já
+// com o nome da loja resolvido (a rota faz o join com "lojas" no servidor).
+export type AnuncioAgrupado = {
+  id: number
+  produto: string | null
+  preco: number | null
+  data_criacao: string | null
+  loja_id: number | null
+  loja_nome: string | null
+  link: string | null
+}
+
+// Versão resumida de ProdutoCatalogo usada só pra identificar o produto de
+// um grupo (não precisa de subcategoria/linha/variante pra isso)
+export type ProdutoResumo = {
+  id: number
+  nome_canonico: string
+  categoria: string | null
+  marca: string | null
+}
+
+export type GrupoAnuncios = {
+  produto: ProdutoResumo | null
+  anuncios: AnuncioAgrupado[]
 }
