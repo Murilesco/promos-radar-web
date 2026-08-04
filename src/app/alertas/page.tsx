@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { ListaAlertas } from '@/components/ListaAlertas'
+import { CuradoriaAnuncios } from '@/components/CuradoriaAnuncios'
 
 // Página protegida: redireciona para home se não autenticado
 export default async function PaginaAlertas() {
@@ -12,14 +12,14 @@ export default async function PaginaAlertas() {
   }
 
   return (
-    <div>
+    <div className="max-w-5xl mx-auto">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold mb-1">🔔 Meus Alertas</h1>
+        <h1 className="text-2xl font-bold mb-1">🎯 Curadoria de anúncios</h1>
         <p className="text-sm text-gray-500">
-          Você será notificado por e-mail quando uma promoção aparecer.
+          Busque anúncios, vincule a produtos do catálogo e crie alertas.
         </p>
       </div>
-      <ListaAlertas />
+      <CuradoriaAnuncios />
     </div>
   )
 }
