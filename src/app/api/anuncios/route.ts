@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { buscarAnunciosPorTermo } from '@/lib/buscaAnuncios'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,18 +24,12 @@ export async function GET(request: Request) {
   }
 
   const supabase = criarClienteServico()
-  let query = supabase
-    .from('promocoes')
-    .select('id, produto, preco, data_criacao, loja_id, link')
-    .textSearch('produto', termo, { type: 'websearch', config: 'portuguese' })
-    .order('data_criacao', { ascending: false })
-    .limit(50)
 
-  if (semProduto) {
-    query = query.is('id_catalogo', null)
-  }
-
-  const { data, error } = await query
+  const { data, error } = await buscarAnunciosPorTermo(supabase, termo, {
+    colunas: 'id, produto, preco, data_criacao, loja_id, link',
+    limite: 50,
+    semProduto,
+  })
 
   if (error) {
     console.error('Erro ao buscar anúncios:', error)

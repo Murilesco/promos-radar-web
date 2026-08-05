@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import type { AnuncioAgrupado, GrupoAnuncios, ProdutoResumo } from '@/lib/types'
+import { buscarAnunciosPorTermo } from '@/lib/buscaAnuncios'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,12 +27,10 @@ export async function GET(request: Request) {
   const supabase = criarClienteServico()
 
   const [{ data: promos, error: erroPromos }, { data: lojasData }] = await Promise.all([
-    supabase
-      .from('promocoes')
-      .select('id, produto, preco, data_criacao, loja_id, link, id_catalogo')
-      .textSearch('produto', termo, { type: 'websearch', config: 'portuguese' })
-      .order('data_criacao', { ascending: false })
-      .limit(LIMITE_ANUNCIOS),
+    buscarAnunciosPorTermo(supabase, termo, {
+      colunas: 'id, produto, preco, data_criacao, loja_id, link, id_catalogo',
+      limite: LIMITE_ANUNCIOS,
+    }),
     supabase.from('lojas').select('id, nome'),
   ])
 
