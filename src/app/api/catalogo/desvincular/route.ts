@@ -39,7 +39,7 @@ export async function POST(request: Request) {
 
   try {
     const controlador = new AbortController()
-    const timeoutId = setTimeout(() => controlador.abort(), 2000)
+    const timeoutId = setTimeout(() => controlador.abort(), 5000)
     const respostaLocal = await fetch(`${API_LOCAL_URL}/desvincular`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

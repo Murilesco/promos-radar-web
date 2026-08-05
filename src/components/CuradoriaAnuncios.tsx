@@ -117,17 +117,20 @@ export function CuradoriaAnuncios() {
 
   // Roda os agentes de matching (exato + similaridade) só para o termo já
   // buscado, via o servidor local (tools/api_local.py) — precisa dele
-  // rodando na mesma máquina; se não estiver, mostra erro na ação.
+  // rodando na mesma máquina; se não estiver, mostra erro na ação. Varre o
+  // catálogo inteiro (~80 mil produtos) então pode levar até 1 minuto.
   async function organizarAgora() {
     if (!termoAtivo || organizando) return
     setOrganizando(true)
     setErroAcao(null)
+    avisar(`⏳ Rodando agentes para "${termoAtivo}"... pode levar até 1 minuto.`)
     try {
       const resposta = await fetch(`${API_LOCAL_URL}/rodar-agentes?q=${encodeURIComponent(termoAtivo)}`)
       const dados = await resposta.json()
       if (!resposta.ok || dados.ok === false) throw new Error(dados.erro ?? 'Erro ao organizar anúncios')
-      avisar(`✅ ${dados.vinculados} anúncio(s) organizado(s) em ${dados.tempo}s`)
+      avisar(`✅ ${dados.vinculados} anúncio(s) organizado(s) em ${dados.tempo}s — atualizando lista...`)
       await executarBusca(termoAtivo)
+      avisar(`✅ ${dados.vinculados} anúncio(s) organizado(s) em ${dados.tempo}s.`)
     } catch {
       setErroAcao('Erro ao organizar anúncios — verifique se o servidor local (api_local.py) está rodando.')
     } finally {
@@ -363,12 +366,15 @@ export function CuradoriaAnuncios() {
           {buscando ? 'Buscando...' : 'Buscar'}
         </button>
         <button
-          className={botaoSecundario}
+          className={`${botaoSecundario} inline-flex items-center gap-2`}
           onClick={organizarAgora}
           disabled={organizando || !termoAtivo}
-          title="Roda os agentes de matching (exato + similaridade) só para este termo"
+          title="Roda os agentes de matching (exato + similaridade) só para este termo — pode levar até 1 minuto"
         >
-          {organizando ? '⚡ Organizando...' : '⚡ Organizar agora'}
+          {organizando && (
+            <span className="inline-block h-3 w-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+          )}
+          {organizando ? 'Organizando...' : '⚡ Organizar agora'}
         </button>
       </div>
       <p className="text-xs text-gray-500">
