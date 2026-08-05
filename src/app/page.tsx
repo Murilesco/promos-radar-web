@@ -8,6 +8,14 @@ import { createClient } from '@/lib/supabase/client'
 
 const PAGINA_SIZE = 24
 
+// Anúncios mal parseados (sem produto real) — texto vazio/curto demais ou
+// contendo só ruído de divulgação do grupo do Telegram.
+const PRODUTO_MIN_CARACTERES = 10
+// Padrão ILIKE só com "_" (curinga de 1 caractere): exige pelo menos
+// PRODUTO_MIN_CARACTERES caracteres, já que Postgrest não expõe length().
+const PADRAO_COMPRIMENTO_MINIMO = '_'.repeat(PRODUTO_MIN_CARACTERES) + '%'
+const TERMOS_PRODUTO_INVALIDO = ['reduza.com', 'telegram', 't.me/', 'http', 'cupom', 'frete']
+
 const filtrosIniciais: FiltrosBusca = {
   busca: '',
   categoriaId: '',
@@ -48,7 +56,16 @@ export default function Home() {
           'id, produto, preco, preco_de, link, loja_id, categoria_id, id_catalogo, data_criacao, variante, lojas(nome), categorias(nome)'
         )
         .not('preco', 'is', null)
+        .not('produto', 'is', null)
+        .ilike('produto', PADRAO_COMPRIMENTO_MINIMO)
         .range(off, off + PAGINA_SIZE - 1)
+
+      for (const termo of TERMOS_PRODUTO_INVALIDO) {
+        q = q.not('produto', 'ilike', `%${termo}%`)
+      }
+
+      // Prioriza anúncios já vinculados a um produto do catálogo
+      q = q.order('id_catalogo', { ascending: true })
 
       if (filtros.busca.trim()) {
         q = q.ilike('produto', `%${filtros.busca.trim()}%`)

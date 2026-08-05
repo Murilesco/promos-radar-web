@@ -32,6 +32,12 @@ function limparNome(texto: string | null): string {
     .trim() || 'Produto sem nome'
 }
 
+const PRODUTO_TRUNCADO_MAX = 60
+
+function truncar(texto: string, max: number): string {
+  return texto.length > max ? `${texto.slice(0, max).trimEnd()}…` : texto
+}
+
 type Props = { promo: Promocao }
 
 export function CardPromocao({ promo }: Props) {
@@ -80,7 +86,9 @@ export function CardPromocao({ promo }: Props) {
               <p className="text-xs text-gray-500 line-clamp-1 mt-1">{nomeLimpo}</p>
             </>
           ) : (
-            <p className="text-sm text-gray-100 line-clamp-3 leading-relaxed">{nomeLimpo}</p>
+            <p className="text-sm text-gray-100 line-clamp-3 leading-relaxed">
+              {truncar(nomeLimpo, PRODUTO_TRUNCADO_MAX)}
+            </p>
           )}
         </div>
 
