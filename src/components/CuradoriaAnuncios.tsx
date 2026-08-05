@@ -15,6 +15,10 @@ const botaoSecundario =
 const MIN_CARACTERES_BUSCA_VINCULAR = 3
 const DEBOUNCE_BUSCA_VINCULAR_MS = 300
 
+// Servidor local (tools/api_local.py, ver G:\Meu Drive\VS Code\promos-radar)
+// — só responde quando rodando na mesma máquina que o navegador.
+const API_LOCAL_URL = 'http://localhost:5001'
+
 const PRODUTO_VAZIO: ProdutoCatalogo = {
   id: null,
   nome_canonico: '',
@@ -67,6 +71,8 @@ export function CuradoriaAnuncios() {
   const [produtoEditando, setProdutoEditando] = useState<ProdutoCatalogo | null>(null)
   const [carregandoEdicao, setCarregandoEdicao] = useState(false)
 
+  const [organizando, setOrganizando] = useState(false)
+
   function avisar(texto: string) {
     setMensagem(texto)
     setTimeout(() => setMensagem(null), 4000)
@@ -107,6 +113,26 @@ export function CuradoriaAnuncios() {
 
   function buscar() {
     executarBusca(termo)
+  }
+
+  // Roda os agentes de matching (exato + similaridade) só para o termo já
+  // buscado, via o servidor local (tools/api_local.py) — precisa dele
+  // rodando na mesma máquina; se não estiver, mostra erro na ação.
+  async function organizarAgora() {
+    if (!termoAtivo || organizando) return
+    setOrganizando(true)
+    setErroAcao(null)
+    try {
+      const resposta = await fetch(`${API_LOCAL_URL}/rodar-agentes?q=${encodeURIComponent(termoAtivo)}`)
+      const dados = await resposta.json()
+      if (!resposta.ok || dados.ok === false) throw new Error(dados.erro ?? 'Erro ao organizar anúncios')
+      avisar(`✅ ${dados.vinculados} anúncio(s) organizado(s) em ${dados.tempo}s`)
+      await executarBusca(termoAtivo)
+    } catch {
+      setErroAcao('Erro ao organizar anúncios — verifique se o servidor local (api_local.py) está rodando.')
+    } finally {
+      setOrganizando(false)
+    }
   }
 
   function toggleExpandido(chave: string) {
@@ -335,6 +361,14 @@ export function CuradoriaAnuncios() {
         />
         <button className={botaoPrimario} onClick={buscar} disabled={buscando || !termo.trim()}>
           {buscando ? 'Buscando...' : 'Buscar'}
+        </button>
+        <button
+          className={botaoSecundario}
+          onClick={organizarAgora}
+          disabled={organizando || !termoAtivo}
+          title="Roda os agentes de matching (exato + similaridade) só para este termo"
+        >
+          {organizando ? '⚡ Organizando...' : '⚡ Organizar agora'}
         </button>
       </div>
       <p className="text-xs text-gray-500">

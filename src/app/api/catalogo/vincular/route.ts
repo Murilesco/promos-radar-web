@@ -5,8 +5,11 @@ export const dynamic = 'force-dynamic'
 
 const RODANDO_NA_VERCEL = Boolean(process.env.VERCEL)
 
-const CAMINHO_SQLITE =
-  process.env.PROMOS_RADAR_SQLITE_PATH ?? 'G:\\Meu Drive\\VS Code\\promos-radar\\banco\\promos.db'
+// Nota: até esta correção o fallback apontava para
+// "G:\Meu Drive\VS Code\promos-radar\banco\promos.db", que não existe — o
+// banco real vive em C:\promos-radar-banco\promos.db. Isso fazia esta
+// gravação local falhar silenciosamente (capturada pelo catch abaixo).
+const CAMINHO_SQLITE = process.env.PROMOS_RADAR_SQLITE_PATH ?? 'C:\\promos-radar-banco\\promos.db'
 
 // Espelha /api/catalogo/desvincular, mas no sentido contrário: usado quando
 // o usuário cria um produto novo a partir de anúncios "órfãos" (sem

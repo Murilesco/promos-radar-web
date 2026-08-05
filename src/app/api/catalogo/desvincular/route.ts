@@ -3,10 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 
 export const dynamic = 'force-dynamic'
 
-const RODANDO_NA_VERCEL = Boolean(process.env.VERCEL)
-
-const CAMINHO_SQLITE =
-  process.env.PROMOS_RADAR_SQLITE_PATH ?? 'G:\\Meu Drive\\VS Code\\promos-radar\\banco\\promos.db'
+const API_LOCAL_URL = process.env.PROMOS_RADAR_API_LOCAL_URL ?? 'http://localhost:5001'
 
 // Client com a service_role key: roda só no servidor, contorna o RLS de
 // "promocoes" pra conseguir gravar id_catalogo = NULL nas linhas desmarcadas
@@ -16,8 +13,13 @@ function criarClienteServico() {
 }
 
 // POST /api/catalogo/desvincular { ids: number[] }
-// Desvincula os anúncios (id_catalogo = NULL) no Supabase e, se estiver
-// rodando localmente, também no SQLite (promocoes_v2).
+// Desvincula os anúncios (id_catalogo = NULL) no Supabase e, via o servidor
+// local (tools/api_local.py, ver G:\Meu Drive\VS Code\promos-radar), também
+// no SQLite (promocoes_v2) — necessário pra sobreviver ao próximo ciclo dos
+// agentes de matching, que trabalham direto no SQLite e reverteriam o
+// desvínculo se ele existisse só no Supabase. Só funciona quando o
+// api_local.py está rodando na mesma máquina (dev local); na Vercel o fetch
+// pra localhost falha e é ignorado, só logado.
 export async function POST(request: Request) {
   const body = await request.json()
   const ids: number[] = Array.isArray(body.ids) ? body.ids.filter((id: unknown) => typeof id === 'number') : []
@@ -35,20 +37,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ erro: 'Erro ao desvincular no Supabase' }, { status: 500 })
   }
 
-  // SQLite local — só existe fora da Vercel. Se falhar, não derruba a
-  // requisição: o Supabase (fonte da tela) já foi atualizado; o SQLite local
-  // se realinha no próximo ciclo dos agentes de classificação.
-  if (!RODANDO_NA_VERCEL) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const Database = require('better-sqlite3')
-      const db = new Database(CAMINHO_SQLITE, { fileMustExist: true })
-      const placeholders = ids.map(() => '?').join(', ')
-      db.prepare(`UPDATE promocoes_v2 SET id_catalogo = NULL WHERE id IN (${placeholders})`).run(...ids)
-      db.close()
-    } catch (erro) {
-      console.error('Erro ao desvincular no SQLite local:', erro)
+  try {
+    const controlador = new AbortController()
+    const timeoutId = setTimeout(() => controlador.abort(), 2000)
+    const respostaLocal = await fetch(`${API_LOCAL_URL}/desvincular`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+      signal: controlador.signal,
+    })
+    clearTimeout(timeoutId)
+    if (!respostaLocal.ok) {
+      console.error('api_local /desvincular respondeu com erro:', await respostaLocal.text())
     }
+  } catch (erro) {
+    console.error('Erro ao desvincular no SQLite local (api_local.py indisponível):', erro)
   }
 
   return NextResponse.json({ desvinculados: ids.length })
