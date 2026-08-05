@@ -115,24 +115,44 @@ export function CuradoriaAnuncios() {
     executarBusca(termo)
   }
 
-  // Roda os agentes de matching (exato + similaridade) só para o termo já
-  // buscado, via o servidor local (tools/api_local.py) — precisa dele
-  // rodando na mesma máquina; se não estiver, mostra erro na ação. Varre o
-  // catálogo inteiro (~80 mil produtos) então pode levar até 1 minuto.
+  // Roda os agentes de matching (exato + similaridade) e depois o agente de
+  // deduplicação, ambos só para o termo já buscado, via o servidor local
+  // (tools/api_local.py) — precisa dele rodando na mesma máquina; se não
+  // estiver, mostra erro na ação. Cada etapa varre o catálogo inteiro
+  // (~80 mil produtos) então o total pode levar mais de 1 minuto.
   async function organizarAgora() {
     if (!termoAtivo || organizando) return
     setOrganizando(true)
     setErroAcao(null)
     avisar(`⏳ Rodando agentes para "${termoAtivo}"... pode levar até 1 minuto.`)
     try {
-      const resposta = await fetch(`${API_LOCAL_URL}/rodar-agentes?q=${encodeURIComponent(termoAtivo)}`)
-      const dados = await resposta.json()
-      if (!resposta.ok || dados.ok === false) throw new Error(dados.erro ?? 'Erro ao organizar anúncios')
-      avisar(`✅ ${dados.vinculados} anúncio(s) organizado(s) em ${dados.tempo}s — atualizando lista...`)
+      const respostaAgentes = await fetch(`${API_LOCAL_URL}/rodar-agentes?q=${encodeURIComponent(termoAtivo)}`)
+      const dadosAgentes = await respostaAgentes.json()
+      if (!respostaAgentes.ok || dadosAgentes.ok === false) {
+        throw new Error(dadosAgentes.erro ?? 'Erro ao rodar os agentes de matching')
+      }
+
+      avisar(`⏳ ${dadosAgentes.vinculados} anúncio(s) vinculado(s) — resolvendo duplicatas do catálogo...`)
+      const respostaDedup = await fetch(`${API_LOCAL_URL}/deduplicar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ termo: termoAtivo }),
+      })
+      const dadosDedup = await respostaDedup.json()
+      if (!respostaDedup.ok || dadosDedup.ok === false) {
+        throw new Error(dadosDedup.erro ?? 'Erro ao deduplicar o catálogo')
+      }
+
+      const resumo = `${dadosAgentes.vinculados} anúncio(s) vinculado(s), ${dadosDedup.grupos} duplicata(s) resolvida(s)`
+      avisar(`✅ ${resumo} — atualizando lista...`)
       await executarBusca(termoAtivo)
-      avisar(`✅ ${dados.vinculados} anúncio(s) organizado(s) em ${dados.tempo}s.`)
-    } catch {
-      setErroAcao('Erro ao organizar anúncios — verifique se o servidor local (api_local.py) está rodando.')
+      avisar(`✅ ${resumo}.`)
+    } catch (erro) {
+      setErroAcao(
+        erro instanceof Error
+          ? erro.message
+          : 'Erro ao organizar anúncios — verifique se o servidor local (api_local.py) está rodando.'
+      )
     } finally {
       setOrganizando(false)
     }
@@ -369,7 +389,7 @@ export function CuradoriaAnuncios() {
           className={`${botaoSecundario} inline-flex items-center gap-2`}
           onClick={organizarAgora}
           disabled={organizando || !termoAtivo}
-          title="Roda os agentes de matching (exato + similaridade) só para este termo — pode levar até 1 minuto"
+          title="Roda os agentes de matching e deduplicação só para este termo — pode levar mais de 1 minuto"
         >
           {organizando && (
             <span className="inline-block h-3 w-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
