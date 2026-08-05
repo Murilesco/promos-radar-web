@@ -21,15 +21,33 @@ interface ProdutoCatalogoPayload {
 }
 
 // GET /api/catalogo?q=termo — busca produtos no catálogo (Supabase) por nome
+// GET /api/catalogo?id=123 — busca um produto específico (usado na edição)
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
+  const id = searchParams.get('id')
   const termo = (searchParams.get('q') ?? '').trim()
+
+  const supabase = criarClienteServico()
+
+  if (id) {
+    const { data, error } = await supabase
+      .from('catalogo_produtos')
+      .select('id, nome_canonico, categoria, subcategoria, marca, linha, variante')
+      .eq('id', Number(id))
+      .single()
+
+    if (error) {
+      console.error('Erro ao buscar produto do catálogo:', error)
+      return NextResponse.json({ erro: 'Erro ao consultar o catálogo' }, { status: 500 })
+    }
+
+    return NextResponse.json({ produto: data })
+  }
 
   if (!termo) {
     return NextResponse.json({ produtos: [] })
   }
 
-  const supabase = criarClienteServico()
   const { data, error } = await supabase
     .from('catalogo_produtos')
     .select('id, nome_canonico, categoria, subcategoria, marca, linha, variante')

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useUser } from '@/hooks/useUser'
 import { createClient } from '@/lib/supabase/client'
 import type { GrupoAnuncios, ProdutoCatalogo } from '@/lib/types'
@@ -11,6 +11,9 @@ const botaoPrimario =
   'bg-[#00c853] hover:bg-[#00e060] text-black text-sm font-semibold rounded-lg px-4 py-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
 const botaoSecundario =
   'border border-[#2a2a2a] hover:border-[#00c853] text-gray-400 hover:text-[#00c853] transition-colors text-sm font-semibold rounded-lg px-4 py-2'
+
+const MIN_CARACTERES_BUSCA_VINCULAR = 3
+const DEBOUNCE_BUSCA_VINCULAR_MS = 300
 
 const PRODUTO_VAZIO: ProdutoCatalogo = {
   id: null,
@@ -61,6 +64,8 @@ export function CuradoriaAnuncios() {
   const [buscandoVincular, setBuscandoVincular] = useState(false)
 
   const [formularioNovoProduto, setFormularioNovoProduto] = useState<ProdutoCatalogo | null>(null)
+  const [produtoEditando, setProdutoEditando] = useState<ProdutoCatalogo | null>(null)
+  const [carregandoEdicao, setCarregandoEdicao] = useState(false)
 
   function avisar(texto: string) {
     setMensagem(texto)
@@ -164,19 +169,34 @@ export function CuradoriaAnuncios() {
     setModalVincularAberto(true)
   }
 
-  async function buscarProdutosParaVincular() {
-    if (!termoVincular.trim()) return
-    setBuscandoVincular(true)
-    try {
-      const resposta = await fetch(`/api/catalogo?q=${encodeURIComponent(termoVincular.trim())}`)
-      const dados = await resposta.json()
-      setResultadosVincular(resposta.ok ? dados.produtos ?? [] : [])
-    } catch {
+  // Busca produtos do catálogo enquanto o usuário digita no modal de
+  // vincular, com debounce e um mínimo de caracteres pra não disparar uma
+  // requisição a cada tecla.
+  useEffect(() => {
+    if (!modalVincularAberto) return
+
+    const termo = termoVincular.trim()
+    if (termo.length < MIN_CARACTERES_BUSCA_VINCULAR) {
       setResultadosVincular([])
-    } finally {
       setBuscandoVincular(false)
+      return
     }
-  }
+
+    setBuscandoVincular(true)
+    const timeoutId = setTimeout(async () => {
+      try {
+        const resposta = await fetch(`/api/catalogo?q=${encodeURIComponent(termo)}`)
+        const dados = await resposta.json()
+        setResultadosVincular(resposta.ok ? dados.produtos ?? [] : [])
+      } catch {
+        setResultadosVincular([])
+      } finally {
+        setBuscandoVincular(false)
+      }
+    }, DEBOUNCE_BUSCA_VINCULAR_MS)
+
+    return () => clearTimeout(timeoutId)
+  }, [termoVincular, modalVincularAberto])
 
   async function vincularAoProduto(produtoId: number, nomeProduto: string) {
     setProcessando(true)
@@ -231,6 +251,51 @@ export function CuradoriaAnuncios() {
       await executarBusca(termoAtivo)
     } catch {
       setErroAcao('Erro ao criar o produto e vincular os anúncios.')
+    } finally {
+      setProcessando(false)
+    }
+  }
+
+  async function abrirEdicaoProduto(produtoId: number) {
+    setErroAcao(null)
+    setCarregandoEdicao(true)
+    try {
+      const resposta = await fetch(`/api/catalogo?id=${produtoId}`)
+      const dados = await resposta.json()
+      if (!resposta.ok || !dados.produto) throw new Error('Erro ao carregar produto')
+      const produto = dados.produto as ProdutoCatalogo
+      setProdutoEditando({
+        id: produto.id,
+        nome_canonico: produto.nome_canonico ?? '',
+        categoria: produto.categoria ?? '',
+        subcategoria: produto.subcategoria ?? '',
+        marca: produto.marca ?? '',
+        linha: produto.linha ?? '',
+        variante: produto.variante ?? '',
+      })
+    } catch {
+      setErroAcao('Erro ao carregar os dados do produto.')
+    } finally {
+      setCarregandoEdicao(false)
+    }
+  }
+
+  async function salvarEdicaoProduto() {
+    if (!produtoEditando || !produtoEditando.nome_canonico.trim()) return
+    setProcessando(true)
+    setErroAcao(null)
+    try {
+      const resposta = await fetch('/api/catalogo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(produtoEditando),
+      })
+      if (!resposta.ok) throw new Error('Erro ao salvar produto')
+      avisar(`Produto "${produtoEditando.nome_canonico}" atualizado.`)
+      setProdutoEditando(null)
+      await executarBusca(termoAtivo)
+    } catch {
+      setErroAcao('Erro ao salvar as alterações do produto.')
     } finally {
       setProcessando(false)
     }
@@ -297,18 +362,41 @@ export function CuradoriaAnuncios() {
 
           return (
             <div key={chave} className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
-              <button
-                className="w-full flex items-center justify-between gap-3 p-4 text-left"
-                onClick={() => toggleExpandido(chave)}
-              >
-                <span className="font-semibold text-sm">
-                  {titulo}
+              <div className="w-full flex items-center justify-between gap-3 p-4">
+                <div
+                  className="flex items-center gap-2 min-w-0 cursor-pointer"
+                  onClick={() => toggleExpandido(chave)}
+                >
+                  <span className="font-semibold text-sm truncate">
+                    {titulo}
+                    {grupo.produto && (
+                      <span className="text-gray-400 font-normal"> ({grupo.anuncios.length})</span>
+                    )}
+                  </span>
                   {grupo.produto && (
-                    <span className="text-gray-400 font-normal"> ({grupo.anuncios.length})</span>
+                    <button
+                      type="button"
+                      className="text-gray-400 hover:text-[#00c853] transition-colors shrink-0"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        abrirEdicaoProduto(grupo.produto!.id)
+                      }}
+                      title="Editar produto"
+                      aria-label="Editar produto"
+                      disabled={carregandoEdicao}
+                    >
+                      ✏️
+                    </button>
                   )}
-                </span>
-                <span className="text-gray-400 text-xs shrink-0">{aberto ? '▲ Recolher' : '▼ Expandir'}</span>
-              </button>
+                </div>
+                <button
+                  type="button"
+                  className="text-gray-400 text-xs shrink-0"
+                  onClick={() => toggleExpandido(chave)}
+                >
+                  {aberto ? '▲ Recolher' : '▼ Expandir'}
+                </button>
+              </div>
 
               {aberto && (
                 <div className="border-t border-[#2a2a2a]">
@@ -418,38 +506,32 @@ export function CuradoriaAnuncios() {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 className="font-semibold">Vincular a produto existente</h2>
-            <div className="flex gap-2">
-              <input
-                className={inputClass}
-                placeholder="Buscar produto no catálogo"
-                value={termoVincular}
-                onChange={(e) => setTermoVincular(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && buscarProdutosParaVincular()}
-                autoFocus
-              />
-              <button className={botaoPrimario} onClick={buscarProdutosParaVincular} disabled={buscandoVincular}>
-                Buscar
-              </button>
-            </div>
+            <input
+              className={inputClass}
+              placeholder="Buscar produto no catálogo"
+              value={termoVincular}
+              onChange={(e) => setTermoVincular(e.target.value)}
+              autoFocus
+            />
 
             <div className="max-h-72 overflow-y-auto space-y-2">
-              {resultadosVincular.map((produto) => (
-                <button
-                  key={produto.id}
-                  className="w-full text-left bg-[#0f0f0f] border border-[#2a2a2a] hover:border-[#00c853] rounded-lg p-3 text-sm transition-colors"
-                  onClick={() => produto.id && vincularAoProduto(produto.id, produto.nome_canonico)}
-                  disabled={processando}
-                >
-                  <p className="font-medium">{produto.nome_canonico}</p>
-                  <p className="text-xs text-gray-400">
-                    {produto.categoria || 'Sem categoria'}
-                    {produto.marca ? ` · ${produto.marca}` : ''}
-                  </p>
-                </button>
-              ))}
-              {!buscandoVincular && termoVincular && resultadosVincular.length === 0 && (
-                <p className="text-sm text-gray-400">Nenhum produto encontrado.</p>
-              )}
+              {buscandoVincular && <p className="text-sm text-gray-400">Buscando...</p>}
+              {!buscandoVincular &&
+                resultadosVincular.map((produto) => (
+                  <button
+                    key={produto.id}
+                    className="w-full text-left bg-[#0f0f0f] border border-[#2a2a2a] hover:border-[#00c853] rounded-lg p-3 text-sm transition-colors"
+                    onClick={() => produto.id && vincularAoProduto(produto.id, produto.nome_canonico)}
+                    disabled={processando}
+                  >
+                    {produto.nome_canonico} | {produto.categoria || '—'} | {produto.marca || '—'}
+                  </button>
+                ))}
+              {!buscandoVincular &&
+                termoVincular.trim().length >= MIN_CARACTERES_BUSCA_VINCULAR &&
+                resultadosVincular.length === 0 && (
+                  <p className="text-sm text-gray-400">Nenhum produto encontrado.</p>
+                )}
             </div>
 
             <div className="flex justify-end">
@@ -541,6 +623,89 @@ export function CuradoriaAnuncios() {
                 {processando ? 'Salvando...' : 'Criar e vincular'}
               </button>
               <button className={botaoSecundario} onClick={() => setFormularioNovoProduto(null)} disabled={processando}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: editar produto existente */}
+      {produtoEditando && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setProdutoEditando(null)}
+        >
+          <div
+            className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-6 w-full max-w-lg space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="font-semibold">Editar produto</h2>
+
+            <div>
+              <label className="text-xs text-gray-400 mb-1 block">Nome canônico *</label>
+              <input
+                className={inputClass}
+                value={produtoEditando.nome_canonico}
+                onChange={(e) => setProdutoEditando({ ...produtoEditando, nome_canonico: e.target.value })}
+                autoFocus
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs text-gray-400 mb-1 block">Categoria</label>
+                <input
+                  className={inputClass}
+                  value={produtoEditando.categoria}
+                  onChange={(e) => setProdutoEditando({ ...produtoEditando, categoria: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="text-xs text-gray-400 mb-1 block">Subcategoria</label>
+                <input
+                  className={inputClass}
+                  value={produtoEditando.subcategoria}
+                  onChange={(e) => setProdutoEditando({ ...produtoEditando, subcategoria: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="text-xs text-gray-400 mb-1 block">Marca</label>
+                <input
+                  className={inputClass}
+                  value={produtoEditando.marca}
+                  onChange={(e) => setProdutoEditando({ ...produtoEditando, marca: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="text-xs text-gray-400 mb-1 block">Linha</label>
+                <input
+                  className={inputClass}
+                  value={produtoEditando.linha}
+                  onChange={(e) => setProdutoEditando({ ...produtoEditando, linha: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="text-xs text-gray-400 mb-1 block">Variante</label>
+                <input
+                  className={inputClass}
+                  value={produtoEditando.variante}
+                  onChange={(e) => setProdutoEditando({ ...produtoEditando, variante: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                className={botaoPrimario}
+                onClick={salvarEdicaoProduto}
+                disabled={processando || !produtoEditando.nome_canonico.trim()}
+              >
+                {processando ? 'Salvando...' : 'Salvar'}
+              </button>
+              <button className={botaoSecundario} onClick={() => setProdutoEditando(null)} disabled={processando}>
                 Cancelar
               </button>
             </div>
