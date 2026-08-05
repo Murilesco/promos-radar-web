@@ -39,6 +39,7 @@ export function CardPromocao({ promo }: Props) {
   const [modalAberto, setModalAberto] = useState(false)
 
   const nomeLimpo = limparNome(promo.produto)
+  const nomeCanonico = promo.nome_canonico?.trim() || null
   const nomeLoja = promo.lojas?.nome ?? 'Loja'
   const preco_de = promo.preco_de
   const desconto =
@@ -68,10 +69,20 @@ export function CardPromocao({ promo }: Props) {
           <span className="ml-2 flex-shrink-0">{formatarTempo(promo.data_criacao)}</span>
         </div>
 
-        {/* Nome do produto */}
-        <p className="text-sm text-gray-100 line-clamp-3 flex-1 leading-relaxed min-h-[3.75rem]">
-          {nomeLimpo}
-        </p>
+        {/* Nome do produto — nome_canonico do catálogo em destaque, com o
+            texto original do anúncio como subtítulo, quando disponível */}
+        <div className="flex-1 min-h-[3.75rem]">
+          {nomeCanonico ? (
+            <>
+              <p className="text-sm font-semibold text-gray-100 line-clamp-2 leading-relaxed">
+                {nomeCanonico}
+              </p>
+              <p className="text-xs text-gray-500 line-clamp-1 mt-1">{nomeLimpo}</p>
+            </>
+          ) : (
+            <p className="text-sm text-gray-100 line-clamp-3 leading-relaxed">{nomeLimpo}</p>
+          )}
+        </div>
 
         {/* Preços */}
         <div className="flex items-baseline gap-2 flex-wrap">

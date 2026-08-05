@@ -35,6 +35,7 @@ export type Promocao = {
   categoria_id: number | null
   subcategoria_id: number | null
   marca_id: number | null
+  id_catalogo?: number | null
   variante: string | null
   data_criacao: string | null
   grupo: string | null
@@ -44,6 +45,9 @@ export type Promocao = {
   categorias?: { nome: string } | null
   subcategorias?: { nome: string } | null
   marcas?: { nome: string } | null
+  // Preenchido no cliente (página principal) a partir de catalogo_produtos,
+  // usando id_catalogo — ver anexarNomeCanonico em src/app/page.tsx
+  nome_canonico?: string | null
 }
 
 // Criada via SQL no Supabase:

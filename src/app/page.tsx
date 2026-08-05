@@ -45,7 +45,7 @@ export default function Home() {
       let q: any = supabase
         .from('promocoes')
         .select(
-          'id, produto, preco, preco_de, link, loja_id, categoria_id, data_criacao, variante, lojas(nome), categorias(nome)'
+          'id, produto, preco, preco_de, link, loja_id, categoria_id, id_catalogo, data_criacao, variante, lojas(nome), categorias(nome)'
         )
         .not('preco', 'is', null)
         .range(off, off + PAGINA_SIZE - 1)
@@ -77,20 +77,48 @@ export default function Home() {
     [supabase, filtros]
   )
 
+  // Busca o nome_canonico em catalogo_produtos pros itens com id_catalogo —
+  // sem embed via FK (mesmo padrão usado em /api/anuncios/agrupados) pra
+  // não depender de relacionamento configurado no PostgREST.
+  const anexarNomeCanonico = useCallback(
+    async (lista: Promocao[]): Promise<Promocao[]> => {
+      const idsCatalogo = Array.from(
+        new Set(lista.map((p) => p.id_catalogo).filter((id): id is number => id != null))
+      )
+      if (idsCatalogo.length === 0) return lista
+
+      const { data: produtos } = await supabase
+        .from('catalogo_produtos')
+        .select('id, nome_canonico')
+        .in('id', idsCatalogo)
+
+      const mapa = Object.fromEntries(
+        ((produtos as { id: number; nome_canonico: string }[]) ?? []).map((p) => [p.id, p.nome_canonico])
+      )
+
+      return lista.map((p) => ({
+        ...p,
+        nome_canonico: p.id_catalogo != null ? mapa[p.id_catalogo] ?? null : null,
+      }))
+    },
+    [supabase]
+  )
+
   // Recarrega do zero quando filtros mudam
   useEffect(() => {
     setCarregando(true)
     setTemMais(true)
     offset.current = 0
 
-    montarQuery(0).then(({ data }: { data: unknown }) => {
+    montarQuery(0).then(async ({ data }: { data: unknown }) => {
       const lista = (data as unknown as Promocao[]) ?? []
-      setPromocoes(lista)
+      const listaComNome = await anexarNomeCanonico(lista)
+      setPromocoes(listaComNome)
       setTemMais(lista.length === PAGINA_SIZE)
       offset.current = lista.length
       setCarregando(false)
     })
-  }, [montarQuery])
+  }, [montarQuery, anexarNomeCanonico])
 
   // Carrega próxima página (infinite scroll)
   const carregarMais = useCallback(async () => {
@@ -98,12 +126,13 @@ export default function Home() {
     setCarregandoMais(true)
     const { data } = await montarQuery(offset.current)
     const lista = (data as unknown as Promocao[]) ?? []
+    const listaComNome = await anexarNomeCanonico(lista)
     setCarregandoMais(false)
     if (lista.length === 0) { setTemMais(false); return }
-    setPromocoes((prev) => [...prev, ...lista])
+    setPromocoes((prev) => [...prev, ...listaComNome])
     setTemMais(lista.length === PAGINA_SIZE)
     offset.current += lista.length
-  }, [carregandoMais, temMais, montarQuery])
+  }, [carregandoMais, temMais, montarQuery, anexarNomeCanonico])
 
   // IntersectionObserver dispara carregarMais quando sentinel entra na tela
   useEffect(() => {
