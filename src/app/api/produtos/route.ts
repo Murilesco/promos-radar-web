@@ -1,0 +1,50 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+
+// Service role bypassa o statement_timeout curto da role anon
+function adminClient() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { persistSession: false } }
+  )
+}
+
+export async function GET(req: NextRequest) {
+  const { searchParams } = new URL(req.url)
+  const ordem = searchParams.get('ordem') ?? 'recente'
+  const busca = searchParams.get('busca') ?? ''
+  const offset = parseInt(searchParams.get('offset') ?? '0', 10)
+  const limit = 24
+
+  const supabase = adminClient()
+
+  let q = supabase
+    .from('catalogo_com_ofertas')
+    .select('id, nome_canonico, categoria, marca, variante, ml_thumbnail, num_ofertas, melhor_preco, ultima_oferta')
+    .range(offset, offset + limit - 1)
+
+  if (busca.trim()) {
+    q = q.ilike('nome_canonico', `%${busca.trim()}%`)
+  }
+
+  if (ordem === 'recente') {
+    q = q.not('ultima_oferta', 'is', null).order('ultima_oferta', { ascending: false })
+  } else if (ordem === 'menor_preco') {
+    q = q.not('melhor_preco', 'is', null).order('melhor_preco', { ascending: true })
+  } else {
+    q = q.not('num_ofertas', 'eq', 0).order('num_ofertas', { ascending: false })
+  }
+
+  const { data, error } = await q
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 })
+  }
+
+  return NextResponse.json(data ?? [], {
+    // Cache de 5 min no CDN; aceita até 10 min stale enquanto revalida em background
+    // Isso garante que o DB só é consultado ~1x a cada 5 min, evitando cold start timeouts
+    headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
+  })
+}
