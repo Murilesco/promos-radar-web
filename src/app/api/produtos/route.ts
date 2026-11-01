@@ -42,9 +42,26 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 
-  return NextResponse.json(data ?? [], {
+  const rows = data ?? []
+
+  // A view materializada pode ter ml_thumbnail desatualizado; busca direto da tabela base
+  const semThumb = rows.filter(p => !p.ml_thumbnail).map(p => p.id)
+  if (semThumb.length > 0) {
+    const { data: thumbs } = await supabase
+      .from('catalogo_produtos')
+      .select('id, ml_thumbnail')
+      .in('id', semThumb)
+      .not('ml_thumbnail', 'is', null)
+      .neq('ml_thumbnail', '')
+    if (thumbs) {
+      const thumbMap: Record<number, string> = {}
+      thumbs.forEach(t => { if (t.ml_thumbnail) thumbMap[t.id] = t.ml_thumbnail })
+      rows.forEach(p => { if (!p.ml_thumbnail && thumbMap[p.id]) p.ml_thumbnail = thumbMap[p.id] })
+    }
+  }
+
+  return NextResponse.json(rows, {
     // Cache de 5 min no CDN; aceita até 10 min stale enquanto revalida em background
-    // Isso garante que o DB só é consultado ~1x a cada 5 min, evitando cold start timeouts
     headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
   })
 }
