@@ -77,7 +77,9 @@ export function CardProduto({ produto, compacto = false }: Props) {
           {/* Rodapé: n ofertas + tempo */}
           <div className={`flex items-center justify-between text-xs pt-1 border-t border-gray-100 ${compacto ? 'flex-col items-start gap-0.5' : ''}`}>
             <span className="bg-[#00c853]/10 text-[#00a844] px-1.5 py-0.5 rounded-full font-semibold">
-              {produto.num_ofertas}{compacto ? '' : ` oferta${produto.num_ofertas !== 1 ? 's' : ''}`}
+              {compacto
+                ? produto.num_ofertas
+                : `Ver em ${produto.num_ofertas} oferta${produto.num_ofertas !== 1 ? 's' : ''}`}
             </span>
             {!compacto && <span className="text-gray-400">{formatarTempo(produto.ultima_oferta)}</span>}
           </div>
