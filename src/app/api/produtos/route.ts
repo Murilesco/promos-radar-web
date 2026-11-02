@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
   if (ordem === 'recente') {
     q = q.not('ultima_oferta', 'is', null).order('ultima_oferta', { ascending: false })
   } else if (ordem === 'menor_preco') {
-    q = q.not('melhor_preco', 'is', null).order('melhor_preco', { ascending: true })
+    q = q.not('melhor_preco', 'is', null).gt('melhor_preco', 0).order('melhor_preco', { ascending: true })
   } else {
     q = q.not('num_ofertas', 'eq', 0).order('num_ofertas', { ascending: false })
   }
