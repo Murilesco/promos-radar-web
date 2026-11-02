@@ -31,6 +31,11 @@ function formatarData(d: string | null) {
   })
 }
 
+function sanitizarLink(link: string | null): string | null {
+  if (!link) return null
+  return link.replace(/\*+$/g, '').trim() || null
+}
+
 function formatarTempo(d: string | null) {
   if (!d) return ''
   const h = Math.floor((Date.now() - new Date(d).getTime()) / 3_600_000)
@@ -297,9 +302,9 @@ export default async function PaginaProduto({ params }: Params) {
                     </div>
 
                     {/* Botão */}
-                    {p.link ? (
+                    {sanitizarLink(p.link) ? (
                       <a
-                        href={p.link}
+                        href={sanitizarLink(p.link)!}
                         target="_blank"
                         rel="noopener noreferrer"
                         className={`flex-shrink-0 px-5 py-2.5 text-sm font-bold rounded-xl transition-colors text-center whitespace-nowrap ${
