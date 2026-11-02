@@ -1,7 +1,9 @@
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
+import Image from 'next/image'
 import { createClient } from '@supabase/supabase-js'
 import type { Promocao } from '@/lib/types'
+import { logoUrl } from '@/lib/lojas'
 
 const GraficoHistorico = dynamic(
   () => import('@/components/GraficoHistorico').then((m) => m.GraficoHistorico),
@@ -275,10 +277,23 @@ export default async function PaginaProduto({ params }: Params) {
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                     {/* Loja */}
                     <div className="flex items-center gap-2 sm:w-36 flex-shrink-0">
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold text-white flex-shrink-0 ${
-                        eMelhor ? 'bg-[#00a844]' : 'bg-gray-400'
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0 border ${
+                        eMelhor ? 'border-[#00c853]/30 bg-[#00a844]/10' : 'border-gray-100 bg-gray-50'
                       }`}>
-                        {(p.lojas?.nome ?? 'L').charAt(0).toUpperCase()}
+                        {logoUrl(p.lojas?.nome, 32) ? (
+                          <Image
+                            src={logoUrl(p.lojas?.nome, 32)!}
+                            alt={p.lojas?.nome ?? ''}
+                            width={20}
+                            height={20}
+                            className="object-contain"
+                            unoptimized
+                          />
+                        ) : (
+                          <span className={`text-xs font-bold ${eMelhor ? 'text-[#00a844]' : 'text-gray-400'}`}>
+                            {(p.lojas?.nome ?? 'L').charAt(0).toUpperCase()}
+                          </span>
+                        )}
                       </div>
                       <div>
                         <p className="text-sm font-semibold text-gray-800 leading-none">{p.lojas?.nome ?? 'Loja'}</p>
