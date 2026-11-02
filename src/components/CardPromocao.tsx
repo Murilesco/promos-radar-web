@@ -6,7 +6,6 @@ import { ModalAlerta } from './ModalAlerta'
 import { useUser } from '@/hooks/useUser'
 import { createClient } from '@/lib/supabase/client'
 
-// Converte timestamp para "há Xh" ou "há Xd"
 function formatarTempo(dataStr: string | null): string {
   if (!dataStr) return ''
   const diffMs = Date.now() - new Date(dataStr).getTime()
@@ -21,7 +20,6 @@ function formatarPreco(valor: number | null): string {
   return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
-// Remove markdown do Telegram (**negrito**, __itálico__) e emojis do nome
 function limparNome(texto: string | null): string {
   if (!texto) return 'Produto sem nome'
   return texto
@@ -43,6 +41,7 @@ type Props = { promo: Promocao }
 export function CardPromocao({ promo }: Props) {
   const { user } = useUser()
   const [modalAberto, setModalAberto] = useState(false)
+  const [imgError, setImgError] = useState(false)
 
   const nomeLimpo = limparNome(promo.produto)
   const nomeCanonico = promo.nome_canonico?.trim() || null
@@ -52,10 +51,10 @@ export function CardPromocao({ promo }: Props) {
     preco_de && promo.preco && preco_de > promo.preco
       ? Math.round(((preco_de - promo.preco) / preco_de) * 100)
       : null
+  const temImagem = !!promo.ml_thumbnail && !imgError
 
   async function handleAlertar() {
     if (!user) {
-      // Usuário não logado — inicia OAuth
       const supabase = createClient()
       await supabase.auth.signInWithOAuth({
         provider: 'google',
@@ -68,70 +67,86 @@ export function CardPromocao({ promo }: Props) {
 
   return (
     <>
-      <article className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-4 flex flex-col gap-3 hover:border-[#3a3a3a] transition-colors">
-        {/* Loja + tempo */}
-        <div className="flex items-center justify-between text-xs text-gray-500">
-          <span className="font-medium text-gray-400 truncate">{nomeLoja}</span>
-          <span className="ml-2 flex-shrink-0">{formatarTempo(promo.data_criacao)}</span>
+      <article className="bg-white border border-[#e8e5e0] rounded-xl overflow-hidden flex flex-col shadow-sm hover:shadow-md hover:border-[#b2dfdb] transition-all">
+        {/* Imagem do produto */}
+        <div className="w-full aspect-square bg-gray-50 flex items-center justify-center overflow-hidden">
+          {temImagem ? (
+            <img
+              src={promo.ml_thumbnail!}
+              alt={nomeCanonico || nomeLimpo}
+              loading="lazy"
+              onError={() => setImgError(true)}
+              className="w-full h-full object-contain p-3"
+            />
+          ) : (
+            <span className="text-5xl text-gray-200 select-none">🛍️</span>
+          )}
         </div>
 
-        {/* Nome do produto — nome_canonico do catálogo em destaque, com o
-            texto original do anúncio como subtítulo, quando disponível */}
-        <div className="flex-1 min-h-[3.75rem]">
-          {nomeCanonico ? (
-            <>
-              <p className="text-sm font-semibold text-gray-100 line-clamp-2 leading-relaxed">
-                {nomeCanonico}
+        <div className="p-3 flex flex-col gap-2 flex-1">
+          {/* Loja + tempo */}
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-gray-500 truncate">{nomeLoja}</span>
+            <span className="ml-2 flex-shrink-0 text-gray-400">{formatarTempo(promo.data_criacao)}</span>
+          </div>
+
+          {/* Nome do produto */}
+          <div className="flex-1 min-h-[3rem]">
+            {nomeCanonico ? (
+              <>
+                <p className="text-sm font-semibold text-gray-900 line-clamp-2 leading-snug">
+                  {nomeCanonico}
+                </p>
+                <p className="text-xs text-gray-400 line-clamp-1 mt-0.5">{nomeLimpo}</p>
+              </>
+            ) : (
+              <p className="text-sm text-gray-800 line-clamp-3 leading-snug">
+                {truncar(nomeLimpo, PRODUTO_TRUNCADO_MAX)}
               </p>
-              <p className="text-xs text-gray-500 line-clamp-1 mt-1">{nomeLimpo}</p>
-            </>
-          ) : (
-            <p className="text-sm text-gray-100 line-clamp-3 leading-relaxed">
-              {truncar(nomeLimpo, PRODUTO_TRUNCADO_MAX)}
-            </p>
-          )}
-        </div>
+            )}
+          </div>
 
-        {/* Preços */}
-        <div className="flex items-baseline gap-2 flex-wrap">
-          <span className="text-xl font-bold text-[#00c853]">
-            {formatarPreco(promo.preco)}
-          </span>
-          {preco_de !== null && (
-            <span className="text-sm text-gray-500 line-through">
-              {formatarPreco(preco_de)}
+          {/* Preços */}
+          <div className="flex items-baseline gap-1.5 flex-wrap">
+            <span className="text-lg font-bold text-[#00a844]">
+              {formatarPreco(promo.preco)}
             </span>
-          )}
-          {desconto !== null && desconto > 0 && (
-            <span className="ml-auto text-xs bg-[#00c853]/10 text-[#00c853] px-1.5 py-0.5 rounded font-medium">
-              -{desconto}%
-            </span>
-          )}
-        </div>
+            {preco_de !== null && (
+              <span className="text-xs text-gray-400 line-through">
+                {formatarPreco(preco_de)}
+              </span>
+            )}
+            {desconto !== null && desconto > 0 && (
+              <span className="ml-auto text-xs bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full font-semibold border border-emerald-100">
+                -{desconto}%
+              </span>
+            )}
+          </div>
 
-        {/* Ações */}
-        <div className="flex gap-2">
-          {promo.link ? (
-            <a
-              href={promo.link}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex-1 text-center py-1.5 rounded-lg bg-[#00c853] hover:bg-[#00e060] text-black text-sm font-semibold transition-colors"
+          {/* Ações */}
+          <div className="flex gap-2 mt-1">
+            {promo.link ? (
+              <a
+                href={promo.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 text-center py-2 rounded-lg bg-[#00c853] hover:bg-[#00b848] text-white text-sm font-semibold transition-colors"
+              >
+                Ver oferta
+              </a>
+            ) : (
+              <span className="flex-1 text-center py-2 rounded-lg bg-gray-100 text-gray-400 text-sm cursor-not-allowed">
+                Sem link
+              </span>
+            )}
+            <button
+              onClick={handleAlertar}
+              aria-label="Criar alerta para este produto"
+              className="px-3 py-2 rounded-lg border border-gray-200 hover:border-[#00c853] text-gray-400 hover:text-[#00c853] text-sm transition-colors"
             >
-              Ver oferta
-            </a>
-          ) : (
-            <span className="flex-1 text-center py-1.5 rounded-lg bg-[#1f1f1f] text-gray-600 text-sm cursor-not-allowed">
-              Sem link
-            </span>
-          )}
-          <button
-            onClick={handleAlertar}
-            aria-label="Criar alerta para este produto"
-            className="px-3 py-1.5 rounded-lg border border-[#2a2a2a] hover:border-[#00c853] text-gray-400 hover:text-[#00c853] text-sm transition-colors"
-          >
-            🔔
-          </button>
+              🔔
+            </button>
+          </div>
         </div>
       </article>
 

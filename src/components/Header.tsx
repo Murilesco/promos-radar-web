@@ -24,11 +24,11 @@ export function Header() {
   }
 
   return (
-    <header className="sticky top-0 z-50 bg-[#0f0f0f]/90 backdrop-blur border-b border-[#2a2a2a]">
+    <header className="sticky top-0 z-50 bg-white/90 backdrop-blur border-b border-[#e8e5e0] shadow-sm">
       <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2 font-bold text-lg hover:opacity-80 transition-opacity">
           <span className="text-[#00c853]">📡</span>
-          <span>Promos Radar</span>
+          <span className="text-[#333333]">Promos Radar</span>
         </Link>
 
         <nav className="flex items-center gap-4">
@@ -37,16 +37,16 @@ export function Header() {
               <>
                 <Link
                   href="/alertas"
-                  className="text-sm text-gray-300 hover:text-white transition-colors hidden sm:block"
+                  className="text-sm text-gray-600 hover:text-gray-900 transition-colors hidden sm:block"
                 >
                   🔔 Meus Alertas
                 </Link>
-                <div className="w-8 h-8 rounded-full bg-[#00c853]/20 flex items-center justify-center text-sm font-semibold text-[#00c853] cursor-default">
+                <div className="w-8 h-8 rounded-full bg-[#00c853]/15 flex items-center justify-center text-sm font-semibold text-[#00a844] cursor-default">
                   {user.email?.[0].toUpperCase() ?? '?'}
                 </div>
                 <button
                   onClick={fazerLogout}
-                  className="text-xs text-gray-500 hover:text-gray-300 transition-colors"
+                  className="text-xs text-gray-400 hover:text-gray-600 transition-colors"
                 >
                   Sair
                 </button>
@@ -54,9 +54,8 @@ export function Header() {
             ) : (
               <button
                 onClick={fazerLogin}
-                className="flex items-center gap-2 px-4 py-1.5 rounded-full border border-[#2a2a2a] hover:border-[#00c853] hover:text-white text-sm text-gray-300 transition-all"
+                className="flex items-center gap-2 px-4 py-1.5 rounded-full border border-gray-300 hover:border-[#00c853] hover:text-gray-900 text-sm text-gray-600 transition-all"
               >
-                {/* Ícone Google */}
                 <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
                   <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>

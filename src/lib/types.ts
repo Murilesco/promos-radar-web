@@ -45,9 +45,10 @@ export type Promocao = {
   categorias?: { nome: string } | null
   subcategorias?: { nome: string } | null
   marcas?: { nome: string } | null
-  // Preenchido no cliente (página principal) a partir de catalogo_produtos,
-  // usando id_catalogo — ver anexarNomeCanonico em src/app/page.tsx
+  // Preenchidos no cliente (página principal) a partir de catalogo_produtos,
+  // usando id_catalogo — ver anexarDadosCatalogo em src/app/page.tsx
   nome_canonico?: string | null
+  ml_thumbnail?: string | null
 }
 
 // Criada via SQL no Supabase:
@@ -73,6 +74,23 @@ export type FiltrosBusca = {
   categoriaId: string
   lojaId: string
   ordem: 'recente' | 'menor_preco' | 'maior_desconto'
+}
+
+export type FiltrosProdutos = {
+  busca: string
+  ordem: 'recente' | 'menor_preco' | 'mais_ofertas'
+}
+
+export type ProdutoComOfertas = {
+  id: number
+  nome_canonico: string
+  categoria: string | null
+  marca: string | null
+  variante: string | null
+  ml_thumbnail: string | null
+  num_ofertas: number
+  melhor_preco: number | null
+  ultima_oferta: string | null
 }
 
 // Espelha catalogo_produtos no Supabase (migrado do SQLite local em 2026-07).

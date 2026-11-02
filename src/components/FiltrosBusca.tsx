@@ -10,12 +10,16 @@ type Props = {
   onChange: (filtros: FiltrosBusca) => void
 }
 
+const ORDENS: { valor: FiltrosBusca['ordem']; label: string }[] = [
+  { valor: 'recente', label: 'Recentes' },
+  { valor: 'menor_preco', label: 'Menor preço' },
+  { valor: 'maior_desconto', label: 'Maior desconto' },
+]
+
 export function FiltrosBuscaComp({ categorias, lojas, filtros, onChange }: Props) {
-  // Estado local do campo de busca para o debounce
   const [buscaLocal, setBuscaLocal] = useState(filtros.busca)
   const timerRef = useRef<ReturnType<typeof setTimeout>>()
 
-  // Debounce de 300ms: só aciona onChange após parar de digitar
   const handleBusca = useCallback(
     (valor: string) => {
       setBuscaLocal(valor)
@@ -29,56 +33,74 @@ export function FiltrosBuscaComp({ categorias, lojas, filtros, onChange }: Props
 
   useEffect(() => () => clearTimeout(timerRef.current), [])
 
-  const selectClass =
-    'bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-[#00c853] transition-colors cursor-pointer'
-
   return (
-    <div className="flex flex-col sm:flex-row gap-3 mb-6">
-      {/* Busca por texto */}
-      <input
-        type="search"
-        placeholder="Buscar produto..."
-        value={buscaLocal}
-        onChange={(e) => handleBusca(e.target.value)}
-        className="flex-1 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-2 text-sm text-gray-100 placeholder-gray-600 focus:outline-none focus:border-[#00c853] transition-colors"
-      />
+    <div className="flex flex-col gap-3 mb-6">
+      {/* Linha 1: busca + categoria */}
+      <div className="flex flex-col sm:flex-row gap-3">
+        <input
+          type="search"
+          placeholder="Buscar produto..."
+          value={buscaLocal}
+          onChange={(e) => handleBusca(e.target.value)}
+          className="flex-1 bg-white border border-[#e8e5e0] rounded-xl px-4 py-2.5 text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:border-[#00c853] shadow-sm transition-colors"
+        />
+        <select
+          value={filtros.categoriaId}
+          onChange={(e) => onChange({ ...filtros, categoriaId: e.target.value })}
+          className="bg-white border border-[#e8e5e0] rounded-xl px-3 py-2.5 text-sm text-gray-700 focus:outline-none focus:border-[#00c853] shadow-sm transition-colors cursor-pointer sm:w-48"
+        >
+          <option value="">Todas as categorias</option>
+          {categorias.map((c) => (
+            <option key={c.id} value={String(c.id)}>{c.nome}</option>
+          ))}
+        </select>
+      </div>
 
-      {/* Categoria */}
-      <select
-        value={filtros.categoriaId}
-        onChange={(e) => onChange({ ...filtros, categoriaId: e.target.value })}
-        className={selectClass}
-      >
-        <option value="">Todas as categorias</option>
-        {categorias.map((c) => (
-          <option key={c.id} value={String(c.id)}>{c.nome}</option>
+      {/* Chips de loja — scroll horizontal sem scrollbar */}
+      {lojas.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+          <button
+            onClick={() => onChange({ ...filtros, lojaId: '' })}
+            className={`flex-shrink-0 px-3 py-1.5 rounded-full text-sm font-medium border transition-colors ${
+              !filtros.lojaId
+                ? 'bg-[#00c853] border-[#00c853] text-white'
+                : 'bg-white border-[#e8e5e0] text-gray-600 hover:border-[#00c853] hover:text-gray-900'
+            }`}
+          >
+            Todas
+          </button>
+          {lojas.map((loja) => (
+            <button
+              key={loja.id}
+              onClick={() => onChange({ ...filtros, lojaId: String(loja.id) })}
+              className={`flex-shrink-0 px-3 py-1.5 rounded-full text-sm font-medium border transition-colors ${
+                filtros.lojaId === String(loja.id)
+                  ? 'bg-[#00c853] border-[#00c853] text-white'
+                  : 'bg-white border-[#e8e5e0] text-gray-600 hover:border-[#00c853] hover:text-gray-900'
+              }`}
+            >
+              {loja.nome}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Tabs de ordenação */}
+      <div className="flex gap-1 border-b border-[#e8e5e0]">
+        {ORDENS.map(({ valor, label }) => (
+          <button
+            key={valor}
+            onClick={() => onChange({ ...filtros, ordem: valor })}
+            className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${
+              filtros.ordem === valor
+                ? 'border-[#00c853] text-[#00a844]'
+                : 'border-transparent text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            {label}
+          </button>
         ))}
-      </select>
-
-      {/* Loja */}
-      <select
-        value={filtros.lojaId}
-        onChange={(e) => onChange({ ...filtros, lojaId: e.target.value })}
-        className={selectClass}
-      >
-        <option value="">Todas as lojas</option>
-        {lojas.map((l) => (
-          <option key={l.id} value={String(l.id)}>{l.nome}</option>
-        ))}
-      </select>
-
-      {/* Ordenação */}
-      <select
-        value={filtros.ordem}
-        onChange={(e) =>
-          onChange({ ...filtros, ordem: e.target.value as FiltrosBusca['ordem'] })
-        }
-        className={selectClass}
-      >
-        <option value="recente">Mais recentes</option>
-        <option value="menor_preco">Menor preço</option>
-        <option value="maior_desconto">Maior desconto</option>
-      </select>
+      </div>
     </div>
   )
 }
