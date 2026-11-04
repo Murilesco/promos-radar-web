@@ -25,7 +25,11 @@ export async function GET(req: NextRequest) {
     .range(offset, offset + limit - 1)
 
   if (busca.trim()) {
-    q = q.ilike('nome_canonico', `%${busca.trim()}%`)
+    // Divide em palavras e faz AND: cada palavra deve aparecer em nome_canonico OU marca
+    const palavras = busca.trim().split(/\s+/).filter(p => p.length > 1)
+    for (const palavra of palavras) {
+      q = q.or(`nome_canonico.ilike.%${palavra}%,marca.ilike.%${palavra}%`)
+    }
   }
 
   if (ordem === 'recente') {
