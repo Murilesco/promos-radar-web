@@ -1,0 +1,341 @@
+#!/usr/bin/env node
+/**
+ * Testa as migrations num Postgres de verdade, sem Docker: usa PGlite (Postgres em WebAssembly).
+ * Cria um auth.users de mentira (o do GoTrue é criado pelo serviço de login), aplica as migrations
+ * duas vezes (idempotência) e prova as regras de acesso (RLS) com tokens simulados.
+ *
+ *   node scripts/testing/test-migrations-pglite.mjs
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+
+const raiz = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const migrations = readdirSync(join(raiz, 'migrations')).filter((f) => f.endsWith('.sql')).sort();
+
+let falhas = 0;
+const ok = (cond, msg) => { console.log(`  ${cond ? '✅' : '❌'} ${msg}`); if (!cond) falhas++; };
+const A = '11111111-1111-1111-1111-111111111111';
+const B = '22222222-2222-2222-2222-222222222222';
+
+const db = new PGlite({ extensions: { pgcrypto } });
+const comoSuper = async () => { await db.exec('RESET ROLE'); };
+const como = async (papel, uid) => {
+  await db.exec('RESET ROLE');
+  const claims = uid ? JSON.stringify({ sub: uid, role: papel }) : JSON.stringify({ role: papel });
+  await db.query("SELECT set_config('request.jwt.claims', $1, false)", [claims]);
+  await db.exec(`SET ROLE ${papel}`);
+};
+const erra = async (sql) => { try { await db.exec(sql); return null; } catch (e) { return e.message; } };
+const q = async (sql, p) => (await db.query(sql, p)).rows;
+
+async function aplica(arquivo) {
+  await db.exec(readFileSync(join(raiz, 'migrations', arquivo), 'utf8'));
+}
+
+console.log('\n▸ migrations aplicam e são idempotentes');
+await aplica(migrations[0]);
+await aplica(migrations[0]);
+ok(true, `${migrations[0]} aplicada 2x sem erro`);
+
+const semAuth = await (async () => { try { await aplica('0002_usuarios_papeis.sql'); return null; } catch (e) { return e.message; } })();
+ok(semAuth && semAuth.includes('auth.users não existe'), '0002 recusa rodar sem o serviço de login (mensagem clara)');
+
+await db.exec(`CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, raw_user_meta_data jsonb DEFAULT '{}'::jsonb)`);
+for (const m of migrations.slice(1)) { await aplica(m); await aplica(m); }
+ok(true, `${migrations.slice(1).join(', ')} aplicadas 2x sem erro`);
+
+console.log('\n▸ cadastro cria o perfil');
+await db.exec(`INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES ('${A}', 'a@exemplo.com', '{"nome":"Ana"}'), ('${B}', 'b@exemplo.com', '{}')`);
+let us = await q('SELECT id, nome, papel, ativo FROM public.usuarios ORDER BY email');
+ok(us.length === 2, 'cada cadastro virou uma linha em usuarios');
+ok(us[0].nome === 'Ana' && us[0].papel === 'usuario' && us[0].ativo === true, 'nome vem do cadastro; papel padrão = usuario; ativo');
+ok(us[1].nome === null, 'sem nome no cadastro → nulo');
+
+console.log('\n▸ usuário comum (RLS)');
+await como('authenticated', A);
+ok((await q('SELECT public.get_my_role() AS r'))[0].r === 'usuario', 'get_my_role() devolve usuario');
+us = await q('SELECT id FROM public.usuarios');
+ok(us.length === 1 && us[0].id === A, 've só o próprio perfil');
+await db.exec(`UPDATE public.usuarios SET nome = 'Ana Maria' WHERE id = '${A}'`);
+ok((await q(`SELECT nome FROM public.usuarios WHERE id = '${A}'`))[0].nome === 'Ana Maria', 'edita o próprio nome');
+ok(!!(await erra(`UPDATE public.usuarios SET papel = 'admin' WHERE id = '${A}'`)), 'NÃO consegue se promover a admin');
+await db.exec(`UPDATE public.usuarios SET nome = 'Invasor' WHERE id = '${B}'`);
+await comoSuper();
+ok((await q(`SELECT nome FROM public.usuarios WHERE id = '${B}'`))[0].nome === null, 'NÃO altera o perfil de outra pessoa (0 linhas afetadas)');
+await como('authenticated', A);
+ok(!!(await erra(`INSERT INTO public.papeis (codigo, rotulo) VALUES ('hacker', 'Hacker')`)), 'NÃO cria papel');
+ok((await q('SELECT 1 FROM public.papeis')).length === 2, 'lê a lista de papéis');
+
+console.log('\n▸ anônimo');
+await como('anon', null);
+ok(!!(await erra('SELECT * FROM public.usuarios')), 'anon não lê usuarios');
+ok(!!(await erra('SELECT * FROM public.papeis')), 'anon não lê papeis');
+
+console.log('\n▸ administrador');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'admin' WHERE id = '${A}'`);
+await como('authenticated', A);
+ok((await q('SELECT id FROM public.usuarios')).length === 2, 'admin vê todos os perfis');
+await db.exec(`INSERT INTO public.papeis (codigo, rotulo) VALUES ('instrutor', 'Instrutor')`);
+ok((await q('SELECT 1 FROM public.papeis')).length === 3, 'admin cria papel novo');
+await db.exec(`DELETE FROM public.papeis WHERE codigo = 'admin'`);
+ok((await q(`SELECT 1 FROM public.papeis WHERE codigo = 'admin'`)).length === 1, 'papel de sistema não pode ser apagado');
+await db.exec(`DELETE FROM public.papeis WHERE codigo = 'instrutor'`);
+ok((await q('SELECT 1 FROM public.papeis')).length === 2, 'admin apaga papel que ele criou');
+
+console.log('\n▸ usuário bloqueado');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET ativo = false WHERE id = '${A}'`);
+await como('authenticated', A);
+ok((await q('SELECT public.get_my_role() AS r'))[0].r === null, 'bloqueado não tem papel (perde o admin)');
+ok((await q('SELECT id FROM public.usuarios')).length === 1, 'bloqueado enxerga só o próprio perfil');
+
+console.log('\n▸ itens (cadastro de demonstração)');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET ativo = true, papel = 'usuario' WHERE id = '${A}'`);
+await db.exec(`INSERT INTO auth.users (id, email) VALUES ('33333333-3333-3333-3333-333333333333', 'c@exemplo.com')`);
+await como('authenticated', A);
+await db.exec(`INSERT INTO public.itens (nome, quantidade) VALUES ('Halter 10kg', 4)`);
+let it = await q('SELECT nome, status, created_by FROM public.itens');
+ok(it.length === 1 && it[0].status === 'ativo' && it[0].created_by === A, 'usuário ativo cria item (status padrão ativo, created_by = ele)');
+ok(!!(await erra(`INSERT INTO public.itens (nome, quantidade) VALUES ('Ruim', -1)`)), 'quantidade negativa é recusada');
+ok(!!(await erra(`INSERT INTO public.itens (nome) VALUES ('   ')`)), 'nome em branco é recusado');
+await db.exec(`UPDATE public.itens SET status = 'inativo'`);
+ok((await q('SELECT status FROM public.itens'))[0].status === 'inativo', 'usuário ativo edita item');
+await db.exec('DELETE FROM public.itens');
+ok((await q('SELECT 1 FROM public.itens')).length === 1, 'usuário comum NÃO apaga de vez (0 linhas)');
+await como('anon', null);
+ok(!!(await erra('SELECT * FROM public.itens')), 'anônimo não lê itens');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET ativo = false WHERE id = '${A}'`);
+await como('authenticated', A);
+ok((await q('SELECT 1 FROM public.itens')).length === 0, 'usuário bloqueado não enxerga itens');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'admin', ativo = true WHERE id = '${A}'`);
+await como('authenticated', A);
+await db.exec('DELETE FROM public.itens');
+ok((await q('SELECT 1 FROM public.itens')).length === 1, 'DELETE direto só apaga o que já está na lixeira (0 linhas agora)');
+
+console.log('\n▸ ações de administração (papel e bloqueio)');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'usuario', ativo = true WHERE id IN ('${A}')`);
+const C = '33333333-3333-3333-3333-333333333333';
+await como('authenticated', A);
+ok(/Sem permissão/.test((await erra(`SELECT public.admin_definir_papel('${C}', 'admin')`)) ?? ''), 'usuário comum NÃO troca papel de ninguém');
+ok(/Sem permissão/.test((await erra(`SELECT public.admin_definir_ativo('${C}', false)`)) ?? ''), 'usuário comum NÃO bloqueia ninguém');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'admin' WHERE id = '${A}'`);
+await como('authenticated', A);
+await db.exec(`SELECT public.admin_definir_papel('${C}', 'admin')`);
+ok((await q(`SELECT papel FROM public.usuarios WHERE id = '${C}'`))[0].papel === 'admin', 'admin promove outro usuário');
+ok(/inexistente/.test((await erra(`SELECT public.admin_definir_papel('${C}', 'papel-que-nao-existe')`)) ?? ''), 'papel inexistente é recusado');
+ok(/não encontrado/.test((await erra(`SELECT public.admin_definir_ativo('99999999-9999-9999-9999-999999999999', false)`)) ?? ''), 'usuário inexistente é recusado');
+ok(/a si mesmo/.test((await erra(`SELECT public.admin_definir_ativo('${A}', false)`)) ?? ''), 'admin NÃO bloqueia a si mesmo');
+await db.exec(`SELECT public.admin_definir_ativo('${C}', false)`);
+ok((await q(`SELECT ativo FROM public.usuarios WHERE id = '${C}'`))[0].ativo === false, 'admin bloqueia outro usuário');
+ok(/pelo menos um administrador/.test((await erra(`SELECT public.admin_definir_papel('${A}', 'usuario')`)) ?? ''), 'não rebaixa o ÚLTIMO administrador ativo (o outro está bloqueado)');
+await db.exec(`SELECT public.admin_definir_ativo('${C}', true)`);
+await db.exec(`SELECT public.admin_definir_papel('${A}', 'usuario')`);
+ok((await q(`SELECT papel FROM public.usuarios WHERE id = '${A}'`))[0].papel === 'usuario', 'com outro admin ativo, dá para rebaixar');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'admin' WHERE id = '${A}'`);
+await como('anon', null);
+ok(!!(await erra(`SELECT public.admin_definir_papel('${C}', 'usuario')`)), 'anônimo NÃO executa a função');
+
+console.log('\n▸ permissões por módulo');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'usuario', ativo = true WHERE id = '${A}'`);
+await db.exec(`INSERT INTO public.itens (nome) VALUES ('X')`);
+await como('authenticated', A);
+ok((await q(`SELECT public.fn_tem_permissao('cadastros','ver') AS v`))[0].v === true, 'usuário padrão vê cadastros');
+ok((await q(`SELECT public.fn_tem_permissao('cadastros','excluir') AS v`))[0].v === false, 'usuário padrão não exclui cadastros');
+ok((await q(`SELECT public.fn_tem_permissao('usuarios','ver') AS v`))[0].v === false, 'usuário padrão não vê o módulo usuários');
+await db.exec(`INSERT INTO public.itens (nome) VALUES ('Y')`);
+await db.exec('DELETE FROM public.itens');
+ok((await q('SELECT 1 FROM public.itens')).length >= 1, 'sem permissão «excluir», DELETE não apaga nada');
+ok(!!(await erra(`INSERT INTO public.permissoes (papel, modulo, acao) VALUES ('usuario','cadastros','excluir')`)), 'usuário comum NÃO concede permissão a si mesmo');
+ok((await q('SELECT * FROM public.permissoes')).every((r) => r.papel === 'usuario'), 'usuário comum só enxerga as permissões do próprio papel');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'admin' WHERE id = '${A}'`);
+await como('authenticated', A);
+ok((await q(`SELECT public.fn_tem_permissao('qualquer','excluir') AS v`))[0].v === true, 'admin pode tudo, mesmo em módulo sem linhas');
+await db.exec(`INSERT INTO public.permissoes (papel, modulo, acao) VALUES ('usuario','cadastros','excluir')`);
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'usuario' WHERE id = '${A}'`);
+await como('authenticated', A);
+ok((await q(`SELECT public.fn_tem_permissao('cadastros','excluir') AS v`))[0].v === true, 'admin concedeu «excluir»: passa a valer');
+await db.exec('DELETE FROM public.itens');
+ok((await q('SELECT 1 FROM public.itens')).length >= 1, 'DELETE direto não apaga mais nem com «excluir» (o caminho é a lixeira)');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET ativo = false WHERE id = '${A}'`);
+await como('authenticated', A);
+ok((await q(`SELECT public.fn_tem_permissao('cadastros','ver') AS v`))[0].v === false, 'bloqueado não tem nenhuma permissão');
+await como('anon', null);
+ok(!!(await erra('SELECT * FROM public.permissoes')), 'anônimo não lê permissões');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'admin', ativo = true WHERE id = '${A}'`);
+
+console.log('\n▸ lixeira');
+await comoSuper();
+await db.exec('DELETE FROM public.itens');
+await db.exec(`INSERT INTO public.itens (id, nome) VALUES ('aaaaaaaa-0000-0000-0000-000000000001', 'Um'), ('aaaaaaaa-0000-0000-0000-000000000002', 'Dois')`);
+const I1 = 'aaaaaaaa-0000-0000-0000-000000000001', I2 = 'aaaaaaaa-0000-0000-0000-000000000002';
+await db.exec(`UPDATE public.usuarios SET papel = 'usuario', ativo = true WHERE id = '${A}'`);
+await db.exec(`DELETE FROM public.permissoes WHERE papel = 'usuario' AND acao = 'excluir'`);
+await como('authenticated', A);
+ok(/Sem permissão/.test((await erra(`SELECT public.fn_lixeira_enviar('itens', '${I1}')`)) ?? ''), 'sem «excluir», não manda para a lixeira');
+ok(/lixeira/.test((await erra(`UPDATE public.itens SET deleted_at = now() WHERE id = '${I1}'`)) ?? ''), 'UPDATE direto de deleted_at é barrado pelo gatilho');
+await comoSuper();
+await db.exec(`INSERT INTO public.permissoes (papel, modulo, acao) VALUES ('usuario','cadastros','excluir') ON CONFLICT DO NOTHING`);
+await como('authenticated', A);
+await db.exec(`SELECT public.fn_lixeira_enviar('itens', '${I1}', 'duplicado')`);
+ok((await q(`SELECT deleted_at FROM public.itens WHERE id = '${I1}'`))[0].deleted_at !== null, 'com «excluir», o item vai para a lixeira (deleted_at preenchido)');
+const lx = await q('SELECT nome, motivo, excluido_por FROM public.lixeira');
+ok(lx.length === 1 && lx[0].nome === 'Um' && lx[0].motivo === 'duplicado' && lx[0].excluido_por === A, 'a lixeira guarda nome, motivo e quem excluiu');
+ok(/já está na lixeira/.test((await erra(`SELECT public.fn_lixeira_enviar('itens', '${I1}')`)) ?? ''), 'não manda duas vezes');
+ok(/catálogo/.test((await erra(`SELECT public.fn_lixeira_enviar('usuarios', '${A}')`)) ?? ''), 'tabela fora do catálogo é recusada (sem SQL dinâmico solto)');
+ok(!!(await erra(`SELECT public.fn_lixeira_enviar('itens; DROP TABLE public.itens', '${I2}')`)), 'nome de tabela malicioso é recusado');
+ok(/Só administrador/.test((await erra(`SELECT public.fn_lixeira_apagar_de_vez('itens', '${I1}')`)) ?? ''), 'usuário comum não apaga de vez');
+await db.exec(`SELECT public.fn_lixeira_restaurar('itens', '${I1}')`);
+ok((await q(`SELECT deleted_at FROM public.itens WHERE id = '${I1}'`))[0].deleted_at === null && (await q('SELECT 1 FROM public.lixeira')).length === 0, 'restaurar limpa deleted_at e tira da lixeira');
+ok(/não está na lixeira/.test((await erra(`SELECT public.fn_lixeira_restaurar('itens', '${I1}')`)) ?? ''), 'restaurar quem não está na lixeira é recusado');
+await db.exec(`SELECT public.fn_lixeira_enviar('itens', '${I2}')`);
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'admin' WHERE id = '${A}'`);
+await como('authenticated', A);
+ok(/não está na lixeira/.test((await erra(`SELECT public.fn_lixeira_apagar_de_vez('itens', '${I1}')`)) ?? ''), 'admin não apaga de vez quem NÃO está na lixeira');
+await db.exec(`SELECT public.fn_lixeira_apagar_de_vez('itens', '${I2}')`);
+ok((await q(`SELECT 1 FROM public.itens WHERE id = '${I2}'`)).length === 0 && (await q('SELECT 1 FROM public.lixeira')).length === 0, 'admin apaga de vez o que está na lixeira');
+await como('anon', null);
+ok(!!(await erra('SELECT * FROM public.lixeira')), 'anônimo não lê a lixeira');
+
+console.log('\n▸ filtros salvos e subitens (movimentos)');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'usuario', ativo = true WHERE id IN ('${A}')`);
+await db.exec(`UPDATE public.usuarios SET papel = 'usuario', ativo = true WHERE id = '${B}'`);
+await como('authenticated', A);
+await db.exec(`INSERT INTO public.filtros_salvos (entidade, nome, consulta) VALUES ('itens', 'Ativos', 'f_status=ativo')`);
+ok((await q('SELECT user_id FROM public.filtros_salvos'))[0].user_id === A, 'filtro salvo nasce do usuário logado');
+ok(!!(await erra(`INSERT INTO public.filtros_salvos (entidade, nome, consulta) VALUES ('itens', 'ativos', 'x')`)), 'nome repetido (sem diferenciar maiúscula) é recusado');
+ok(!!(await erra(`INSERT INTO public.filtros_salvos (user_id, entidade, nome, consulta) VALUES ('${B}', 'itens', 'Do outro', 'x')`)), 'não salva filtro em nome de outra pessoa');
+await como('authenticated', B);
+ok((await q('SELECT 1 FROM public.filtros_salvos')).length === 0, 'outra pessoa NÃO enxerga meus filtros');
+await db.exec('DELETE FROM public.filtros_salvos');
+await como('authenticated', A);
+ok((await q('SELECT 1 FROM public.filtros_salvos')).length === 1, 'e não consegue apagar os meus');
+await db.exec('DELETE FROM public.filtros_salvos');
+ok((await q('SELECT 1 FROM public.filtros_salvos')).length === 0, 'eu apago os meus');
+await comoSuper();
+await db.exec(`INSERT INTO public.itens (id, nome) VALUES ('bbbbbbbb-0000-0000-0000-000000000001', 'Com movimento')`);
+await como('authenticated', A);
+await db.exec(`INSERT INTO public.itens_movimentos (item_id, tipo, quantidade) VALUES ('bbbbbbbb-0000-0000-0000-000000000001', 'entrada', 5)`);
+ok((await q('SELECT created_by FROM public.itens_movimentos'))[0].created_by === A, 'movimento registra quem fez');
+ok(!!(await erra(`INSERT INTO public.itens_movimentos (item_id, tipo, quantidade) VALUES ('bbbbbbbb-0000-0000-0000-000000000001', 'saida', 0)`)), 'quantidade zero é recusada');
+ok(!!(await erra(`UPDATE public.itens_movimentos SET quantidade = 99`)), 'movimento não pode ser alterado (histórico)');
+await comoSuper();
+await db.exec(`DELETE FROM public.permissoes WHERE papel = 'usuario' AND acao = 'editar'`);
+await como('authenticated', A);
+ok(!!(await erra(`INSERT INTO public.itens_movimentos (item_id, tipo, quantidade) VALUES ('bbbbbbbb-0000-0000-0000-000000000001', 'saida', 1)`)), 'sem permissão «editar», não registra movimento');
+await como('anon', null);
+ok(!!(await erra('SELECT * FROM public.itens_movimentos')), 'anônimo não lê movimentos');
+await comoSuper();
+await db.exec(`INSERT INTO public.permissoes (papel, modulo, acao) VALUES ('usuario','cadastros','editar') ON CONFLICT DO NOTHING`);
+await db.exec(`UPDATE public.usuarios SET papel = 'admin', ativo = true WHERE id = '${A}'`);
+
+console.log('\n▸ histórico (auditoria) e anexos');
+await comoSuper();
+await db.exec('DELETE FROM public.audit_log');
+await db.exec(`UPDATE public.usuarios SET papel = 'usuario', ativo = true WHERE id = '${A}'`);
+await db.exec(`DELETE FROM public.permissoes WHERE papel = 'usuario' AND modulo = 'cadastros'`);
+await db.exec(`INSERT INTO public.permissoes (papel, modulo, acao) VALUES ('usuario','cadastros','ver'),('usuario','cadastros','criar'),('usuario','cadastros','editar')`);
+await db.exec('DELETE FROM public.audit_log');
+await como('authenticated', A);
+await db.exec(`INSERT INTO public.itens (id, nome, quantidade) VALUES ('cccccccc-0000-0000-0000-000000000001', 'Audita', 1)`);
+await db.exec(`UPDATE public.itens SET quantidade = 3, nome = 'Audita' WHERE id = 'cccccccc-0000-0000-0000-000000000001'`);
+await db.exec(`UPDATE public.itens SET nome = 'Audita' WHERE id = 'cccccccc-0000-0000-0000-000000000001'`);
+const h = await q(`SELECT acao, usuario_id, mudancas FROM public.audit_log WHERE tabela = 'itens' ORDER BY id`);
+ok(h.length === 2 && h[0].acao === 'criou' && h[1].acao === 'alterou', 'criar e alterar geram histórico; alteração sem mudança NÃO gera');
+ok(h[1].usuario_id === A && JSON.stringify(h[1].mudancas) === JSON.stringify({ quantidade: { de: 1, para: 3 } }), 'histórico guarda quem mudou e só o campo que mudou (de → para)');
+ok(!!(await erra(`UPDATE public.audit_log SET acao = 'criou'`)), 'ninguém edita o histórico');
+ok(!!(await erra(`DELETE FROM public.audit_log`)), 'ninguém apaga o histórico');
+ok(!!(await erra(`INSERT INTO public.audit_log (modulo, tabela, acao) VALUES ('cadastros','itens','criou')`)), 'ninguém forja histórico pelo app');
+ok((await q(`SELECT 1 FROM public.audit_log WHERE modulo = 'usuarios'`)).length === 0, 'quem não vê o módulo usuários não lê o histórico dele');
+await como('anon', null);
+ok(!!(await erra('SELECT * FROM public.audit_log')), 'anônimo não lê histórico');
+await como('authenticated', A);
+await db.exec(`INSERT INTO public.anexos (tabela, registro_id, nome_original, mime, tamanho) VALUES ('itens','cccccccc-0000-0000-0000-000000000001','nota.pdf','application/pdf',1234)`);
+ok((await q('SELECT created_by FROM public.anexos'))[0].created_by === A, 'anexo registra quem enviou');
+ok(!!(await erra(`INSERT INTO public.anexos (tabela, registro_id, nome_original, mime, tamanho) VALUES ('itens','cccccccc-0000-0000-0000-000000000001','grande.bin','application/pdf',20000000)`)), 'arquivo acima de 10 MB é recusado');
+ok(!!(await erra(`INSERT INTO public.anexos (tabela, registro_id, nome_original, mime, tamanho) VALUES ('usuarios','cccccccc-0000-0000-0000-000000000001','x.pdf','application/pdf',10)`)), 'tabela fora do catálogo não aceita anexo');
+ok((await q(`SELECT 1 FROM public.audit_log WHERE tabela = 'anexos'`)).length === 1, 'enviar anexo entra no histórico');
+await comoSuper();
+await db.exec(`DELETE FROM public.permissoes WHERE papel = 'usuario' AND acao = 'editar'`);
+await como('authenticated', A);
+ok(!!(await erra(`INSERT INTO public.anexos (tabela, registro_id, nome_original, mime, tamanho) VALUES ('itens','cccccccc-0000-0000-0000-000000000001','b.pdf','application/pdf',10)`)), 'sem «editar», não envia anexo');
+await db.exec('DELETE FROM public.anexos');
+ok((await q('SELECT 1 FROM public.anexos')).length === 1, 'sem «editar», não apaga anexo');
+ok((await q('SELECT 1 FROM public.anexos')).length === 1, 'mas com «ver» ainda lista');
+await comoSuper();
+await db.exec(`DELETE FROM public.permissoes WHERE papel = 'usuario' AND acao = 'ver'`);
+await como('authenticated', A);
+ok((await q('SELECT 1 FROM public.anexos')).length === 0 && (await q('SELECT 1 FROM public.audit_log')).length === 0, 'sem «ver», não lista anexo nem histórico do módulo');
+await como('anon', null);
+ok(!!(await erra('SELECT * FROM public.anexos')), 'anônimo não lê anexos');
+await comoSuper();
+await db.exec(`INSERT INTO public.permissoes (papel, modulo, acao) VALUES ('usuario','cadastros','ver'),('usuario','cadastros','editar') ON CONFLICT DO NOTHING`);
+await db.exec(`UPDATE public.usuarios SET papel = 'admin', ativo = true WHERE id = '${A}'`);
+
+console.log('\n▸ chamados');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'usuario', ativo = true WHERE id IN ('${A}', '${B}')`);
+await como('authenticated', A);
+await db.exec(`INSERT INTO public.chamados (tipo, descricao, pagina, contexto) VALUES ('problema', 'O botão salvar não responde', '/cadastros/itens', '{"largura": 390}')`);
+const ch = await q('SELECT id, created_by, status, resposta FROM public.chamados');
+ok(ch.length === 1 && ch[0].created_by === A && ch[0].status === 'aberto' && ch[0].resposta === null, 'qualquer pessoa logada abre chamado (em nome próprio, «aberto», sem resposta)');
+const CH = ch[0].id;
+ok(!!(await erra(`INSERT INTO public.chamados (descricao, pagina, created_by) VALUES ('Em nome de outro', '/x', '${B}')`)), 'NÃO abre chamado em nome de outra pessoa');
+ok(!!(await erra(`INSERT INTO public.chamados (descricao, pagina, status, resposta) VALUES ('Já resolvido', '/x', 'resolvido', 'feito')`)), 'NÃO abre chamado já respondido');
+ok(!!(await erra(`INSERT INTO public.chamados (descricao, pagina) VALUES ('  ', '/x')`)), 'descrição em branco é recusada');
+ok(!!(await erra(`INSERT INTO public.chamados (descricao, pagina, tipo) VALUES ('Tipo estranho', '/x', 'elogio')`)), 'tipo fora da lista é recusado');
+ok(!!(await erra(`INSERT INTO public.chamados (descricao, pagina, contexto) VALUES ('Contexto enorme', '/x', jsonb_build_object('x', repeat('a', 5000)))`)), 'contexto acima de 4 mil caracteres é recusado');
+await db.exec(`UPDATE public.chamados SET status = 'resolvido', resposta = 'eu mesmo resolvi' WHERE id = '${CH}'`);
+ok((await q(`SELECT status FROM public.chamados WHERE id = '${CH}'`))[0].status === 'aberto', 'quem abriu NÃO muda o status (0 linhas)');
+ok(!!(await erra(`UPDATE public.chamados SET descricao = 'mudei' WHERE id = '${CH}'`)), 'o texto do chamado não muda depois de aberto');
+ok(!!(await erra(`DELETE FROM public.chamados`)), 'ninguém apaga chamado (sem permissão de DELETE)');
+ok((await q('SELECT 1 FROM public.chamados')).length === 1, 'o chamado continua lá depois da tentativa de apagar');
+await como('authenticated', B);
+ok((await q('SELECT 1 FROM public.chamados')).length === 0, 'outra pessoa NÃO vê o meu chamado');
+await comoSuper();
+await db.exec(`UPDATE public.usuarios SET papel = 'admin' WHERE id = '${B}'`);
+await como('authenticated', B);
+ok((await q('SELECT 1 FROM public.chamados')).length === 1, 'administrador vê todos os chamados');
+await db.exec(`UPDATE public.chamados SET status = 'resolvido', resposta = 'Corrigido na versão de hoje.' WHERE id = '${CH}'`);
+await como('authenticated', A);
+const resp = (await q(`SELECT status, resposta FROM public.chamados WHERE id = '${CH}'`))[0];
+ok(resp.status === 'resolvido' && resp.resposta === 'Corrigido na versão de hoje.', 'administrador responde e quem abriu vê a resposta');
+await como('authenticated', B);
+ok(!!(await erra(`UPDATE public.chamados SET status = 'inventado' WHERE id = '${CH}'`)), 'status fora da lista é recusado (mesmo para quem responde)');
+await comoSuper();
+ok((await q(`SELECT acao FROM public.audit_log WHERE tabela = 'chamados' ORDER BY id`)).map((r) => r.acao).join(',') === 'criou,alterou', 'abrir e responder entram no histórico');
+await db.exec(`INSERT INTO public.permissoes (papel, modulo, acao) VALUES ('usuario','chamados','ver')`);
+await como('authenticated', A);
+ok((await q('SELECT 1 FROM public.chamados')).length === 1, 'papel com «ver» em chamados enxerga a fila');
+await como('anon', null);
+ok(!!(await erra('SELECT * FROM public.chamados')), 'anônimo não lê chamados');
+ok(!!(await erra(`INSERT INTO public.chamados (descricao, pagina) VALUES ('Anônimo', '/')`)), 'anônimo não abre chamado');
+await comoSuper();
+await db.exec(`DELETE FROM public.permissoes WHERE modulo = 'chamados'`);
+await db.exec(`UPDATE public.usuarios SET papel = 'admin', ativo = true WHERE id = '${A}'`);
+await db.exec(`UPDATE public.usuarios SET papel = 'usuario' WHERE id = '${B}'`);
+
+console.log('\n▸ apagar o login apaga o perfil');
+await comoSuper();
+await db.exec(`DELETE FROM auth.users WHERE id = '${B}'`);
+ok((await q('SELECT 1 FROM public.usuarios')).length === 2 && (await q(`SELECT 1 FROM public.usuarios WHERE id = '${B}'`)).length === 0, 'cascata funciona: o perfil de B sumiu, os outros ficaram');
+
+console.log(`\n${'─'.repeat(58)}`);
+console.log(falhas ? `FALHOU — ${falhas} verificação(ões).` : 'OK — migrations e regras de acesso provadas no PGlite.');
+process.exit(falhas ? 1 : 0);

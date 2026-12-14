@@ -1,0 +1,3 @@
+#!/bin/sh
+# Trava anti-vazamento nos arquivos do commit.
+exec node scripts/guard-vazamento.mjs

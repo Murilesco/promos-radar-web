@@ -1,0 +1,3 @@
+#!/bin/sh
+# Trava anti-vazamento completa antes de enviar: arquivos + histórico.
+exec node scripts/guard-vazamento.mjs --tudo --historico

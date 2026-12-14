@@ -1,23 +1,29 @@
 import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
+import type { ReactNode } from 'react'
 import './globals.css'
-import { Header } from '@/components/Header'
-
-const inter = Inter({ subsets: ['latin'] })
+import { appConfig } from '../../app.config'
+import { ThemeProvider } from '@/components/providers/ThemeProvider'
+import { QueryProvider } from '@/components/providers/QueryProvider'
+import { AuthProvider } from '@/lib/auth/auth-context'
+import { scriptTemaInicial } from '@/lib/tema'
 
 export const metadata: Metadata = {
-  title: 'Promos Radar — Alertas de Promoções',
-  description: 'Radar de promoções capturadas do Telegram em tempo real',
+  title: appConfig.nome,
+  description: appConfig.descricao,
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="pt-BR">
-      <body className={`${inter.className} bg-[#faf8f5] text-[#333333] min-h-screen`}>
-        <Header />
-        <main className="max-w-7xl mx-auto px-4 py-6">
-          {children}
-        </main>
+    <html lang="pt-BR" data-theme="claro" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: scriptTemaInicial(appConfig.slug) }} />
+      </head>
+      <body>
+        <ThemeProvider>
+          <AuthProvider>
+            <QueryProvider>{children}</QueryProvider>
+          </AuthProvider>
+        </ThemeProvider>
       </body>
     </html>
   )

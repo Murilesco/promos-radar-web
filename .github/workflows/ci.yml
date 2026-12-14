@@ -1,0 +1,27 @@
+# Conferência no GitHub: roda em todo PR e em todo envio para a main.
+# É a mesma bateria do pre-commit/pre-push, num lugar que ninguém consegue pular.
+name: conferir
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # a trava anti-vazamento olha o histórico
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run tsc:check
+      - run: npm run lint
+      - run: npm run test:unit
+      - run: npm run test:migrations
+      - run: npm run guards
+      - run: npm run test:guards
