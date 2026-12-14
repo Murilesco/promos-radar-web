@@ -12,7 +12,10 @@ function adminClient() {
 export async function POST() {
   try {
     const supabase = adminClient()
-    await supabase.rpc('refresh_catalogo_view')
+    const { error } = await supabase.rpc('refresh_catalogo_view')
+    if (error) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 500 })
+    }
     return NextResponse.json({ ok: true })
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 })
