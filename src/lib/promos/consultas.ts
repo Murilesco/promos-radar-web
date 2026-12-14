@@ -1,0 +1,92 @@
+import 'server-only'
+/**
+ * Leituras PÚBLICAS do catálogo (qualquer visitante vê preços e ofertas).
+ *
+ * Justificativa da chave de serviço (CLAUDE.md, princípio 6): são só leituras de dado público, sem filtro por
+ * pessoa, e a tabela promocoes (600 mil+ linhas) estoura o tempo-limite curto do papel anon. Nada aqui grava
+ * nem devolve dado pessoal; escrever no catálogo passa por exigirPermissao (rotas de curadoria).
+ */
+import { createServiceClient } from '@/lib/supabase/server'
+import { clausulaEmColunas, palavrasDaBusca } from './busca'
+import type { Oferta, OrdemProdutos, ProdutoComOfertas } from './tipos'
+
+export const TAMANHO_PAGINA = 24
+
+const COLUNAS_PRODUTO = 'id, nome_canonico, categoria, marca, variante, ml_thumbnail, num_ofertas, melhor_preco, ultima_oferta'
+
+export async function listarProdutos(args: { busca: string; ordem: OrdemProdutos; offset: number }): Promise<ProdutoComOfertas[]> {
+  const supabase = createServiceClient()
+  const offset = Math.max(0, Math.min(args.offset, 10_000))
+  let q = supabase.from('catalogo_com_ofertas').select(COLUNAS_PRODUTO).range(offset, offset + TAMANHO_PAGINA - 1)
+
+  for (const palavra of palavrasDaBusca(args.busca)) q = q.or(clausulaEmColunas(palavra, ['nome_canonico', 'marca']))
+
+  if (args.ordem === 'menor_preco') {
+    q = q.not('melhor_preco', 'is', null).gt('melhor_preco', 0).order('melhor_preco', { ascending: true })
+  } else if (args.ordem === 'mais_ofertas') {
+    q = q.gt('num_ofertas', 0).order('num_ofertas', { ascending: false })
+  } else {
+    q = q.not('ultima_oferta', 'is', null).order('ultima_oferta', { ascending: false })
+  }
+  // desempate fixo: sem ele a paginação repete ou pula produtos com o mesmo valor
+  const { data, error } = await q.order('id', { ascending: true })
+  if (error) throw new Error(`catálogo: ${error.message}`)
+  const linhas = (data ?? []) as ProdutoComOfertas[]
+
+  // a view materializada pode estar atrás da tabela base na foto do produto
+  const semFoto = linhas.filter((p) => !p.ml_thumbnail).map((p) => p.id)
+  if (semFoto.length > 0) {
+    const { data: fotos } = await supabase
+      .from('catalogo_produtos').select('id, ml_thumbnail').in('id', semFoto).not('ml_thumbnail', 'is', null).neq('ml_thumbnail', '')
+    const mapa = new Map((fotos ?? []).map((f) => [f.id as number, f.ml_thumbnail as string]))
+    for (const p of linhas) if (!p.ml_thumbnail && mapa.has(p.id)) p.ml_thumbnail = mapa.get(p.id)!
+  }
+  return linhas
+}
+
+export interface ProdutoDetalhe {
+  id: number
+  nome_canonico: string
+  categoria: string | null
+  subcategoria: string | null
+  marca: string | null
+  variante: string | null
+  ml_thumbnail: string | null
+}
+
+export async function produtoPorNome(nome: string): Promise<ProdutoDetalhe | null> {
+  const { data, error } = await createServiceClient()
+    .from('catalogo_produtos')
+    .select('id, nome_canonico, categoria, subcategoria, marca, variante, ml_thumbnail')
+    .eq('nome_canonico', nome)
+    .maybeSingle()
+  if (error) throw new Error(`produto: ${error.message}`)
+  return data as ProdutoDetalhe | null
+}
+
+/** Palavras do nome (3+ letras, sem número puro) para descartar oferta vinculada por engano. */
+export function palavrasChave(nome: string): string[] {
+  return nome.toLowerCase().split(/[\s\-/,.()[\]]+/).filter((w) => w.length >= 3 && !/^\d+$/.test(w)).slice(0, 8)
+}
+
+export function ofertaRelevante(texto: string | null, chaves: string[]): boolean {
+  if (!texto || chaves.length === 0) return true
+  const t = texto.toLowerCase()
+  return chaves.some((k) => t.includes(k))
+}
+
+type LinhaOferta = Omit<Oferta, 'loja_nome'> & { lojas: { nome: string } | null }
+
+/** Ofertas do produto (pelo vínculo id_catalogo), mais recentes primeiro; sem produto no catálogo, busca pelo texto. */
+export async function ofertasDoProduto(produto: ProdutoDetalhe | null, nome: string): Promise<Oferta[]> {
+  const supabase = createServiceClient()
+  const colunas = 'id, produto, preco, preco_de, link, data_criacao, lojas(nome)'
+  let q = supabase.from('promocoes').select(colunas).not('preco', 'is', null)
+  q = produto ? q.eq('id_catalogo', produto.id) : q.ilike('produto', `%${nome.replace(/[%_\\]/g, '')}%`)
+  const { data, error } = await q.order('data_criacao', { ascending: false }).limit(produto ? 300 : 200)
+  if (error) throw new Error(`ofertas: ${error.message}`)
+  const chaves = produto ? palavrasChave(produto.nome_canonico) : []
+  return ((data ?? []) as unknown as LinhaOferta[])
+    .filter((o) => ofertaRelevante(o.produto, chaves))
+    .map(({ lojas, ...o }) => ({ ...o, loja_nome: lojas?.nome ?? null }))
+}

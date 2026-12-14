@@ -1,0 +1,144 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { LayoutGrid, Grid3x3, List, Search } from 'lucide-react'
+import { DsAlert } from '@/components/ds/feedback/ds-alert'
+import { DsEmptyState } from '@/components/ds/feedback/ds-empty-state'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { CardProduto, type Visualizacao } from './CardProduto'
+import { PROMOS_KEYS } from '@/lib/promos/chaves'
+import type { OrdemProdutos, ProdutoComOfertas } from '@/lib/promos/tipos'
+import { cn } from '@/lib/utils'
+
+const TAMANHO_PAGINA = 24 // mesmo valor de lib/promos/consultas.ts
+
+const ORDENS: { id: OrdemProdutos; rotulo: string }[] = [
+  { id: 'recente', rotulo: 'Mais recentes' },
+  { id: 'menor_preco', rotulo: 'Menor preço' },
+  { id: 'mais_ofertas', rotulo: 'Mais ofertas' },
+]
+
+const VISUALIZACOES: { id: Visualizacao; rotulo: string; Icone: typeof List }[] = [
+  { id: 'grade', rotulo: 'Grade', Icone: LayoutGrid },
+  { id: 'compacto', rotulo: 'Compacto', Icone: Grid3x3 },
+  { id: 'lista', rotulo: 'Lista', Icone: List },
+]
+
+const CLASSE_GRADE: Record<Visualizacao, string> = {
+  grade: 'grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5',
+  compacto: 'grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7',
+  lista: 'flex flex-col gap-2',
+}
+
+async function buscarPagina(busca: string, ordem: OrdemProdutos, offset: number): Promise<ProdutoComOfertas[]> {
+  const params = new URLSearchParams({ ordem, offset: String(offset) })
+  if (busca) params.set('busca', busca)
+  const r = await fetch(`/api/produtos?${params}`)
+  if (!r.ok) throw new Error('Não foi possível carregar os produtos.')
+  return r.json()
+}
+
+export function ListaProdutos() {
+  const [texto, setTexto] = useState('')
+  const [busca, setBusca] = useState('')
+  const [ordem, setOrdem] = useState<OrdemProdutos>('recente')
+  const [visualizacao, setVisualizacao] = useState<Visualizacao>('grade')
+  const sentinela = useRef<HTMLDivElement>(null)
+
+  // espera a pessoa parar de digitar antes de buscar
+  useEffect(() => {
+    const t = setTimeout(() => setBusca(texto.trim()), 400)
+    return () => clearTimeout(t)
+  }, [texto])
+
+  const consulta = useInfiniteQuery({
+    queryKey: PROMOS_KEYS.produtos(busca, ordem),
+    queryFn: ({ pageParam }) => buscarPagina(busca, ordem, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (ultima, todas) => (ultima.length === TAMANHO_PAGINA ? todas.length * TAMANHO_PAGINA : undefined),
+  })
+  const { fetchNextPage, hasNextPage, isFetchingNextPage } = consulta
+
+  useEffect(() => {
+    const el = sentinela.current
+    if (!el) return
+    const obs = new IntersectionObserver((e) => { if (e[0]?.isIntersecting && hasNextPage && !isFetchingNextPage) void fetchNextPage() }, { rootMargin: '400px' })
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage])
+
+  const produtos = consulta.data?.pages.flat() ?? []
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="relative flex-1">
+          <Search aria-hidden className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ds-text-3)]" />
+          <Input
+            aria-label="Buscar produto"
+            placeholder="Buscar produto ou marca (ex.: air fryer mondial)"
+            className="pl-9"
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+          />
+        </div>
+        <div className="flex gap-1" role="group" aria-label="Ordenar por">
+          {ORDENS.map((o) => (
+            <Button key={o.id} size="sm" variant={ordem === o.id ? 'default' : 'outline'} aria-pressed={ordem === o.id} onClick={() => setOrdem(o.id)}>
+              {o.rotulo}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between text-xs text-[var(--ds-text-3)]">
+        <span>{consulta.isSuccess ? `${produtos.length}${hasNextPage ? '+' : ''} produtos` : ''}</span>
+        <div className="flex gap-1" role="group" aria-label="Visualização">
+          {VISUALIZACOES.map(({ id, rotulo, Icone }) => (
+            <button
+              key={id}
+              type="button"
+              title={rotulo}
+              aria-label={rotulo}
+              aria-pressed={visualizacao === id}
+              onClick={() => setVisualizacao(id)}
+              className={cn('rounded-md p-1.5', visualizacao === id ? 'bg-[var(--ds-primary-dim)] text-[var(--ds-primary)]' : 'hover:bg-[var(--ds-surface-2)]')}
+            >
+              <Icone className="h-4 w-4" />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {consulta.isPending ? (
+        <div className={CLASSE_GRADE[visualizacao]}>
+          {Array.from({ length: 10 }).map((_, i) => (
+            <Skeleton key={i} className={visualizacao === 'lista' ? 'h-20' : 'aspect-[3/4]'} />
+          ))}
+        </div>
+      ) : consulta.isError ? (
+        <DsAlert variant="danger">
+          {consulta.error.message}{' '}
+          <button type="button" className="underline" onClick={() => void consulta.refetch()}>Tentar de novo</button>
+        </DsAlert>
+      ) : produtos.length === 0 ? (
+        <DsEmptyState
+          title={busca ? `Nada encontrado para «${busca}»` : 'Nenhum produto com ofertas no momento'}
+          description={busca ? 'Tente outra palavra, ou só a marca ou o modelo.' : 'Volte mais tarde: as ofertas chegam ao longo do dia.'}
+        />
+      ) : (
+        <>
+          <div className={CLASSE_GRADE[visualizacao]}>
+            {produtos.map((p) => <CardProduto key={p.id} produto={p} visualizacao={visualizacao} />)}
+          </div>
+          <div ref={sentinela} className="flex h-16 items-center justify-center text-sm text-[var(--ds-text-3)]">
+            {isFetchingNextPage ? 'Carregando mais…' : !hasNextPage ? 'Fim dos resultados' : null}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

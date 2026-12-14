@@ -1,0 +1,10 @@
+{
+  "name": "terminais-de-tarefa",
+  "displayName": "Terminais de tarefa",
+  "description": "Abre, na janela do repositório, um terminal por tarefa quando a sessão orquestradora do Claude Code pede.",
+  "version": "0.0.2",
+  "publisher": "local",
+  "engines": { "vscode": "^1.80.0" },
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js"
+}

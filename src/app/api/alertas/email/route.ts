@@ -1,117 +1,54 @@
 import { NextResponse } from 'next/server'
-import nodemailer from 'nodemailer'
-import PDFDocument from 'pdfkit'
+import { exigirLogin } from '@/lib/auth/exigir-permissao'
+import { createClient, createServiceClient } from '@/lib/supabase/server'
+import { buscarAnunciosPorTermo } from '@/lib/promos/busca'
+import { enviarEmailAlerta, type AnuncioDoEmail } from '@/lib/promos/email-alerta'
+import { log } from '@/lib/log'
 
 export const dynamic = 'force-dynamic'
 
-interface AnuncioHistorico {
-  id: number
-  produto: string | null
-  preco: number | null
-  data_criacao: string | null
-  link: string | null
-}
+/** Só alerta criado há pouco gera e-mail: a rota não vira «disparador» de mensagens repetidas. */
+const JANELA_MS = 10 * 60_000
 
-function formatarPreco(preco: number | null): string {
-  return preco != null ? `R$${preco.toFixed(2)}` : 'preço não informado'
-}
+/**
+ * POST /api/alertas/email { alertaId } — e-mail de confirmação de um alerta recém-criado.
+ * O destinatário é SEMPRE o e-mail de quem está logado (vem do token, não do pedido) e o alerta é lido com o
+ * token da pessoa (a RLS só devolve os dela). Os anúncios vêm do banco, não do navegador.
+ */
+export async function POST(req: Request) {
+  const login = await exigirLogin()
+  if (!login.ok) return login.resposta
+  const corpo = (await req.json().catch(() => ({}))) as { alertaId?: unknown }
+  const alertaId = Number(corpo.alertaId)
+  if (!Number.isInteger(alertaId) || alertaId <= 0) return NextResponse.json({ erro: 'alertaId inválido.' }, { status: 400 })
 
-// Gera o PDF com o histórico de anúncios em memória (sem salvar em disco —
-// necessário pra funcionar também em ambiente serverless).
-function gerarPdf(nomeCanonico: string, anuncios: AnuncioHistorico[]): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 40 })
-    const partes: Buffer[] = []
+  const supabase = await createClient()
+  const { data: alerta, error } = await supabase
+    .from('alertas_usuarios').select('id, termo, criado_em, user_id').eq('id', alertaId).maybeSingle()
+  if (error) {
+    log.error('alertas', 'falha ao ler o alerta para o e-mail', { erro: error.message })
+    return NextResponse.json({ erro: 'Não foi possível ler o alerta.' }, { status: 500 })
+  }
+  if (!alerta || alerta.user_id !== login.quem.userId) return NextResponse.json({ erro: 'Alerta não encontrado.' }, { status: 404 })
+  if (Date.now() - new Date(alerta.criado_em as string).getTime() > JANELA_MS) {
+    return NextResponse.json({ erro: 'O e-mail de confirmação só é enviado logo após criar o alerta.' }, { status: 409 })
+  }
 
-    doc.on('data', (parte) => partes.push(parte))
-    doc.on('end', () => resolve(Buffer.concat(partes)))
-    doc.on('error', reject)
-
-    doc.fontSize(16).text(`Histórico de anúncios — ${nomeCanonico}`, { underline: true })
-    doc.moveDown()
-
-    if (anuncios.length === 0) {
-      doc
-        .fontSize(11)
-        .text('Nenhum anúncio vinculado ainda — novos anúncios serão listados aqui conforme chegarem.')
-    } else {
-      anuncios.forEach((anuncio, indice) => {
-        const data = anuncio.data_criacao ? new Date(anuncio.data_criacao).toLocaleDateString('pt-BR') : '—'
-        doc
-          .fontSize(11)
-          .text(
-            `${indice + 1}. ${anuncio.produto ?? 'Produto sem nome'}\n` +
-              `   ${formatarPreco(anuncio.preco)} | ${data}\n` +
-              `   ${anuncio.link ?? ''}`
-          )
-        doc.moveDown(0.5)
-      })
-    }
-
-    doc.end()
+  // anúncios são dado público: leitura com a chave de serviço pelo mesmo motivo de lib/promos/consultas.ts
+  const { data: anuncios } = await buscarAnunciosPorTermo<AnuncioDoEmail>(createServiceClient(), alerta.termo as string, {
+    colunas: 'produto, preco, data_criacao, link',
+    limite: 50,
   })
-}
-
-function montarCorpoEmail(nomeCanonico: string, anuncios: AnuncioHistorico[]): string {
-  const linhas = anuncios.length
-    ? anuncios.map((a) => `- ${a.produto ?? 'Produto sem nome'} — ${formatarPreco(a.preco)} — ${a.link ?? ''}`).join('\n')
-    : 'Nenhum anúncio vinculado ainda — novos anúncios serão vinculados automaticamente conforme chegarem.'
-
-  return (
-    `Olá!\n\n` +
-    `Seu alerta para "${nomeCanonico}" foi criado com sucesso.\n\n` +
-    `Anúncios encontrados até agora:\n${linhas}\n\n` +
-    `A lista completa também está no PDF em anexo.\n\n` +
-    `Acesse: https://promos-radar-web.vercel.app`
-  )
-}
-
-// POST /api/alertas/email { destinatario, nome_canonico, anuncios }
-// Envia o email de confirmação de alerta criado, com o histórico em PDF anexo.
-export async function POST(request: Request) {
-  const gmailUsuario = process.env.GMAIL_USUARIO
-  const gmailSenhaApp = process.env.GMAIL_SENHA_APP
-
-  if (!gmailUsuario || !gmailSenhaApp) {
-    console.error('GMAIL_USUARIO/GMAIL_SENHA_APP não configurados no .env.local')
-    return NextResponse.json({ erro: 'Envio de email não configurado' }, { status: 500 })
-  }
-
-  const body = await request.json()
-  const destinatario: string = body.destinatario
-  const nomeCanonico: string = body.nome_canonico
-  const anuncios: AnuncioHistorico[] = Array.isArray(body.anuncios) ? body.anuncios : []
-
-  if (!destinatario || !nomeCanonico) {
-    return NextResponse.json({ erro: 'destinatario e nome_canonico são obrigatórios' }, { status: 400 })
-  }
-
   try {
-    const pdfBuffer = await gerarPdf(nomeCanonico, anuncios)
-
-    const transportador = nodemailer.createTransport({
-      service: 'gmail',
-      auth: { user: gmailUsuario, pass: gmailSenhaApp },
+    await enviarEmailAlerta({
+      para: login.quem.userEmail,
+      termo: alerta.termo as string,
+      anuncios: anuncios ?? [],
+      urlSite: process.env.NEXT_PUBLIC_APP_URL || new URL(req.url).origin,
     })
-
-    const nomeArquivo = nomeCanonico.replace(/[^a-z0-9]+/gi, '-').toLowerCase()
-
-    await transportador.sendMail({
-      from: gmailUsuario,
-      to: destinatario,
-      subject: `✅ Alerta criado: ${nomeCanonico}`,
-      text: montarCorpoEmail(nomeCanonico, anuncios),
-      attachments: [
-        {
-          filename: `historico-${nomeArquivo}.pdf`,
-          content: pdfBuffer,
-        },
-      ],
-    })
-
-    return NextResponse.json({ enviado: true })
-  } catch (erro) {
-    console.error('Erro ao enviar email de confirmação:', erro)
-    return NextResponse.json({ erro: 'Erro ao enviar email' }, { status: 500 })
+  } catch (e) {
+    log.error('alertas', 'falha ao enviar o e-mail do alerta', { erro: e })
+    return NextResponse.json({ erro: 'O alerta foi criado, mas o e-mail de confirmação não saiu.' }, { status: 502 })
   }
+  return NextResponse.json({ enviado: true })
 }

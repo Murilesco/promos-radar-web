@@ -1,0 +1,124 @@
+/* ============================================================
+   Tokens de design — 2 temas: claro (padrão) e escuro.
+   Aplicado via <html data-theme="claro|escuro">; o escuro também recebe
+   class="dark" (compatibilidade com os componentes de ui/).
+   PALETA NEUTRA PROVISÓRIA: para dar a cara do seu projeto, troque só os
+   tokens --ds-primary* (e, se quiser, chart-*) nos dois temas.
+   Contraste: textos sobre fundo seguem WCAG AA (≥ 4,5:1).
+   ============================================================ */
+
+:root, [data-theme="claro"] {
+  color-scheme: light;
+  --ds-bg:           #f8fafc;
+  --ds-surface:      #ffffff;
+  --ds-surface-2:    #f1f5f9;
+  --ds-surface-3:    #e8edf2;
+  --ds-surface-4:    #dde3ea;
+  --ds-border:       #e2e8f0;
+  --ds-border-2:     #cbd5e1;
+  --ds-border-3:     #b0bec5;
+
+  --ds-primary:      #00843d; /* verde da marca, escurecido para contraste AA com texto branco */
+  --ds-primary-dim:  rgba(0,132,61,0.10);
+  --ds-primary-ring: rgba(0,132,61,0.25);
+  --ds-primary-fg:   #ffffff;
+
+  --ds-success:      #16a34a;
+  --ds-success-dim:  rgba(22,163,74,0.10);
+  --ds-success-text: #047857;
+  --ds-warning:      #d97706;
+  --ds-warning-dim:  rgba(217,119,6,0.10);
+  --ds-warning-text: #92400e;
+  --ds-warning-fg:   #ffffff;
+  --ds-danger:       #dc2626;
+  --ds-danger-dim:   rgba(220,38,38,0.10);
+  --ds-danger-text:  #b91c1c;
+  --ds-danger-fg:    #ffffff;
+  --ds-info:         #0284c7;
+  --ds-info-dim:     rgba(2,132,199,0.10);
+  --ds-info-text:    #0369a1;
+
+  --ds-text:         #0f172a;
+  --ds-text-2:       #475569;
+  --ds-text-3:       #64748b;
+  --ds-text-4:       #cbd5e1;
+
+  --ds-sidebar-bg:          #ffffff;
+  --ds-sidebar-border:      #e2e8f0;
+  --ds-sidebar-item-hover:  rgba(0,0,0,0.04);
+  --ds-sidebar-item-active: rgba(37,99,235,0.08);
+  --ds-topbar-bg:           #ffffff;
+  --ds-topbar-border:       #e2e8f0;
+  --ds-input-bg:     #ffffff;
+  --ds-input-border: #cbd5e1;
+  --ds-input-focus:  #2563eb;
+
+  --ds-chart-1: #2563eb;
+  --ds-chart-2: #16a34a;
+  --ds-chart-3: #d97706;
+  --ds-chart-4: #7c3aed;
+  --ds-chart-5: #dc2626;
+  --ds-chart-grid: rgba(0,0,0,0.06);
+  --ds-chart-axis: #64748b;
+
+  --ds-shadow-card:       0 1px 2px rgba(15,23,42,0.08);
+  --ds-shadow-card-hover: 0 4px 6px rgba(15,23,42,0.10);
+}
+
+[data-theme="escuro"] {
+  color-scheme: dark;
+  --ds-bg:           #0b1220;
+  --ds-surface:      #111a2b;
+  --ds-surface-2:    #162135;
+  --ds-surface-3:    #1d2a42;
+  --ds-surface-4:    #26354f;
+  --ds-border:       #223049;
+  --ds-border-2:     #2f4262;
+  --ds-border-3:     #41567a;
+
+  --ds-primary:      #34d399;
+  --ds-primary-dim:  rgba(52,211,153,0.14);
+  --ds-primary-ring: rgba(52,211,153,0.35);
+  --ds-primary-fg:   #052e16;
+
+  --ds-success:      #4ade80;
+  --ds-success-dim:  rgba(74,222,128,0.14);
+  --ds-success-text: #4ade80;
+  --ds-warning:      #fbbf24;
+  --ds-warning-dim:  rgba(251,191,36,0.14);
+  --ds-warning-text: #fbbf24;
+  --ds-warning-fg:   #0b1220;
+  --ds-danger:       #f87171;
+  --ds-danger-dim:   rgba(248,113,113,0.14);
+  --ds-danger-text:  #f87171;
+  --ds-danger-fg:    #0b1220;
+  --ds-info:         #38bdf8;
+  --ds-info-dim:     rgba(56,189,248,0.14);
+  --ds-info-text:    #38bdf8;
+
+  --ds-text:         #e5ecf6;
+  --ds-text-2:       #a7b4c8;
+  --ds-text-3:       #8494ad;
+  --ds-text-4:       #41567a;
+
+  --ds-sidebar-bg:          #0e1626;
+  --ds-sidebar-border:      #223049;
+  --ds-sidebar-item-hover:  rgba(255,255,255,0.05);
+  --ds-sidebar-item-active: rgba(96,165,250,0.12);
+  --ds-topbar-bg:           #0e1626;
+  --ds-topbar-border:       #223049;
+  --ds-input-bg:     #162135;
+  --ds-input-border: #2f4262;
+  --ds-input-focus:  #60a5fa;
+
+  --ds-chart-1: #60a5fa;
+  --ds-chart-2: #4ade80;
+  --ds-chart-3: #fbbf24;
+  --ds-chart-4: #a78bfa;
+  --ds-chart-5: #f87171;
+  --ds-chart-grid: rgba(255,255,255,0.08);
+  --ds-chart-axis: #8494ad;
+
+  --ds-shadow-card:       0 1px 2px rgba(0,0,0,0.40);
+  --ds-shadow-card-hover: 0 4px 8px rgba(0,0,0,0.45);
+}
