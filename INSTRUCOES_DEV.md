@@ -1,7 +1,7 @@
 # Fluxo de desenvolvimento — Promos Radar Web
 
-O site vive em **uma única pasta**: `C:\promos-radar\web` (subpasta do
-pipeline Python `C:\promos-radar`, que a ignora via `.gitignore`).
+O site vive em **uma única pasta**: `C:\Users\muril\Projetos\promos-radar\web` (subpasta do
+pipeline Python `C:\Users\muril\Projetos\promos-radar`, que a ignora via `.gitignore`).
 
 - Tem `.git` próprio, sincronizado com o GitHub (`Murilesco/promos-radar-web`).
 - Tem `.vercel/` (projeto linkado) e `node_modules` locais.
@@ -16,7 +16,7 @@ pipeline Python `C:\promos-radar`, que a ignora via `.gitignore`).
 
 1. **Editar e rodar:**
    ```powershell
-   cd C:\promos-radar\web
+   cd C:\Users\muril\Projetos\promos-radar\web
    npm run dev
    ```
 
