@@ -99,6 +99,26 @@ try {
     resultados.push({ nome: 'autor de commit (histórico)', ok: etapas.every((e) => e.ok), etapas });
   }
 
+  // histórico a partir da adoção (scripts/vazamento/historico-desde)
+  {
+    const etapas = [];
+    const base = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tmp, encoding: 'utf8' }).trim(); // inclui o autor ruim acima
+    const arq = join(tmp, 'scripts', 'vazamento', 'historico-desde');
+    mkdirSync(dirname(arq), { recursive: true });
+    writeFileSync(arq, `${base}\n`);
+    const antes = rodarGuard(guard, tmp, { args: ['--tudo', '--historico'], env: envTexto });
+    etapas.push({ passo: 'histórico anterior à adoção não é varrido', ok: antes === 0, detalhe: `exit ${antes}` });
+    git('-c', `user.name=${TERMO} silva`, '-c', 'user.email=x@exemplo.com', 'commit', '-q', '--allow-empty', '-m', 'commit ruim depois da adoção');
+    const depois = rodarGuard(guard, tmp, { args: ['--tudo', '--historico'], env: envTexto });
+    etapas.push({ passo: 'REPROVA commit ruim feito DEPOIS da adoção', ok: depois !== 0 && depois !== null, detalhe: `exit ${depois}` });
+    writeFileSync(arq, 'nao-e-hash\n');
+    const invalido = rodarGuard(guard, tmp, { args: ['--tudo', '--historico'], env: envTexto });
+    etapas.push({ passo: 'REPROVA historico-desde que não é hash', ok: invalido === 2, detalhe: `exit ${invalido}` });
+    rmSync(arq, { force: true });
+    git('reset', '-q', '--hard', base);
+    resultados.push({ nome: 'histórico a partir da adoção', ok: etapas.every((e) => e.ok), etapas });
+  }
+
   // exceção por linha
   {
     writeFileSync(join(tmp, 'excecao.md'), `${TERMO} ${'vazamento'}-ok: exemplo de teste\n`);

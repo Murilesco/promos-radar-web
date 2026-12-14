@@ -20,6 +20,7 @@
  *      protegido, sem conseguir ler as palavras. Gerado por scripts/vazamento/gerar-resumos.mjs.
  *   Sem nenhuma das duas fontes a trava REPROVA («lista ausente»): nunca passa em silêncio.
  *   Com GUARD_EXIGIR_LISTA=1, a lista em texto (A) passa a ser obrigatória.
+ *   Com scripts/vazamento/historico-desde (hash do commit de adoção), --historico varre só os commits posteriores.
  *
  * PADRÕES GENÉRICOS (sempre ligados): e-mail fora da lista de permitidos, domínio .com.br,
  * IP de rede privada, CPF/CNPJ formatados, token JWT, chave privada, chaves sk-/ghp_/xox.
@@ -222,8 +223,18 @@ let commits = 0;
 if (HISTORICO) {
   let existe = true;
   try { git(['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: raiz }); } catch { existe = false; }
+  // Projeto que adotou o modelo: scripts/vazamento/historico-desde guarda o commit de adoção e só o que veio
+  // DEPOIS dele é varrido (o histórico anterior é do próprio projeto e já está publicado). O conteúdo atual
+  // dos arquivos continua sempre varrido por --tudo. O arquivo é versionado: mudá-lo aparece no PR.
+  const arqDesde = join(raiz, 'scripts', 'vazamento', 'historico-desde');
+  const desde = existsSync(arqDesde) ? readFileSync(arqDesde, 'utf8').trim() : '';
+  if (desde && !/^[0-9a-f]{7,40}$/i.test(desde)) {
+    console.error(`❌ guard-vazamento: scripts/vazamento/historico-desde não é um hash de commit («${desde.slice(0, 20)}»).`);
+    process.exit(2);
+  }
+  const faixa = desde ? ['--all', '--not', desde] : ['--all'];
   if (existe) {
-    const meta = git(['log', '--all', '--format=%H%x09%an%x09%ae%x09%cn%x09%ce%x09%B%x1e'], { cwd: raiz })
+    const meta = git(['log', '--format=%H%x09%an%x09%ae%x09%cn%x09%ce%x09%B%x1e', ...faixa], { cwd: raiz })
       .toString().split('\x1e').map((s) => s.trim()).filter(Boolean);
     for (const reg of meta) {
       const [h, an, ae, cn, ce, ...resto] = reg.split('\t');
@@ -234,7 +245,7 @@ if (HISTORICO) {
       if (/\.com\.br\b/i.test(`${ae} ${ce}`)) achados.push(`${onde} — e-mail de autor com domínio .com.br`);
     }
     // conteúdo de TODAS as versões (inclui o que já foi apagado em commits posteriores)
-    const patch = git(['log', '-p', '--all', '--no-color', '--format=%x1e%H'], { cwd: raiz }).toString();
+    const patch = git(['log', '-p', '--no-color', '--format=%x1e%H', ...faixa], { cwd: raiz }).toString();
     varreTexto('histórico (git log -p)', patch);
   }
 }
