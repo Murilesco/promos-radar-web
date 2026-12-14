@@ -10,6 +10,11 @@ Um caminho só: `npm run publicar` (`scripts/publicar.mjs`). Não use `npx verce
   `GMAIL_USUARIO`, `GMAIL_SENHA_APP` (e `NEXT_PUBLIC_APP_NOME`/`APP_NOME` se quiser outro nome).
   Nunca defina `PROMOS_RADAR_API_LOCAL_URL` na Vercel: ela só faz sentido no PC do pipeline.
 
+## Por que juntar na `main` não publica
+
+O projeto da Vercel está ligado ao GitHub: todo PR ganha um endereço de teste (preview). O `vercel.json` desliga
+só a publicação automática da `main` (`git.deploymentEnabled.main = false`), para produção ter um caminho só.
+
 ## Publicar
 
 1. PR juntado na `main`, `git pull` na sua máquina.
