@@ -7,7 +7,6 @@ import 'server-only'
  * nem devolve dado pessoal; escrever no catálogo passa por exigirPermissao (rotas de curadoria).
  */
 import { createServiceClient } from '@/lib/supabase/server'
-import { clausulaEmColunas, palavrasDaBusca } from './busca'
 import type { Oferta, OrdemProdutos, ProdutoComOfertas } from './tipos'
 
 export const TAMANHO_PAGINA = 24
@@ -17,21 +16,7 @@ const COLUNAS_PRODUTO = 'id, nome_canonico, categoria, marca, variante, ml_thumb
 export async function listarProdutos(args: { busca: string; ordem: OrdemProdutos; offset: number }): Promise<ProdutoComOfertas[]> {
   const supabase = createServiceClient()
   const offset = Math.max(0, Math.min(args.offset, 10_000))
-  let q = supabase.from('catalogo_com_ofertas').select(COLUNAS_PRODUTO).range(offset, offset + TAMANHO_PAGINA - 1)
-
-  for (const palavra of palavrasDaBusca(args.busca)) q = q.or(clausulaEmColunas(palavra, ['nome_canonico', 'marca']))
-
-  if (args.ordem === 'menor_preco') {
-    q = q.not('melhor_preco', 'is', null).gt('melhor_preco', 0).order('melhor_preco', { ascending: true })
-  } else if (args.ordem === 'mais_ofertas') {
-    q = q.gt('num_ofertas', 0).order('num_ofertas', { ascending: false })
-  } else {
-    q = q.not('ultima_oferta', 'is', null).order('ultima_oferta', { ascending: false })
-  }
-  // desempate fixo: sem ele a paginação repete ou pula produtos com o mesmo valor
-  const { data, error } = await q.order('id', { ascending: true })
-  if (error) throw new Error(`catálogo: ${error.message}`)
-  const linhas = (data ?? []) as ProdutoComOfertas[]
+  const linhas = args.busca.trim() ? await buscarComRelevancia(args.busca, args.ordem, offset) : await listarSemBusca(args.ordem, offset)
 
   // a view materializada pode estar atrás da tabela base na foto do produto
   const semFoto = linhas.filter((p) => !p.ml_thumbnail).map((p) => p.id)
@@ -42,6 +27,34 @@ export async function listarProdutos(args: { busca: string; ordem: OrdemProdutos
     for (const p of linhas) if (!p.ml_thumbnail && mapa.has(p.id)) p.ml_thumbnail = mapa.get(p.id)!
   }
   return linhas
+}
+
+/**
+ * Com texto buscado: função buscar_produtos (migration 0012) — sem acento, «airfryer» acha «Air Fryer», «ps5» não
+ * casa «FPS50», e ordem por relevância. O texto vai como parâmetro da função, não como filtro do PostgREST.
+ */
+async function buscarComRelevancia(busca: string, ordem: OrdemProdutos, offset: number): Promise<ProdutoComOfertas[]> {
+  const { data, error } = await createServiceClient().rpc('buscar_produtos', {
+    p_busca: busca, p_ordem: ordem, p_offset: offset, p_limite: TAMANHO_PAGINA,
+  })
+  if (error) throw new Error(`busca: ${error.message}`)
+  return (data ?? []) as ProdutoComOfertas[]
+}
+
+async function listarSemBusca(ordem: OrdemProdutos, offset: number): Promise<ProdutoComOfertas[]> {
+  let q = createServiceClient().from('catalogo_com_ofertas').select(COLUNAS_PRODUTO).range(offset, offset + TAMANHO_PAGINA - 1)
+
+  if (ordem === 'menor_preco') {
+    q = q.not('melhor_preco', 'is', null).gt('melhor_preco', 0).order('melhor_preco', { ascending: true })
+  } else if (ordem === 'mais_ofertas') {
+    q = q.gt('num_ofertas', 0).order('num_ofertas', { ascending: false })
+  } else {
+    q = q.not('ultima_oferta', 'is', null).order('ultima_oferta', { ascending: false })
+  }
+  // desempate fixo: sem ele a paginação repete ou pula produtos com o mesmo valor
+  const { data, error } = await q.order('id', { ascending: true })
+  if (error) throw new Error(`catálogo: ${error.message}`)
+  return (data ?? []) as ProdutoComOfertas[]
 }
 
 export interface ProdutoDetalhe {
