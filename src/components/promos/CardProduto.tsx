@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ShoppingBag } from 'lucide-react'
 import type { ProdutoComOfertas } from '@/lib/promos/tipos'
 import { formatarPreco, formatarTempo } from '@/lib/promos/formatar'
@@ -9,20 +9,13 @@ import { cn } from '@/lib/utils'
 
 export type Visualizacao = 'grade' | 'compacto' | 'lista'
 
-/** Foto do produto; sem foto no catálogo, pede uma de reserva ao /api/thumbnail (uma vez). */
+/**
+ * Foto do produto, gravada no catálogo pelo pipeline (tools/fotos_catalogo_ml.py). Sem foto, fica o ícone.
+ * Não há mais foto de reserva buscada na hora: a busca aberta do Mercado Livre passou a responder 403 (12/2026).
+ */
 function useFoto(produto: ProdutoComOfertas) {
-  const [reserva, setReserva] = useState<string | null>(null)
   const [quebrou, setQuebrou] = useState(false)
-  useEffect(() => {
-    if (produto.ml_thumbnail) return
-    const ctrl = new AbortController()
-    fetch(`/api/thumbnail?q=${encodeURIComponent(produto.nome_canonico)}`, { signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { url?: string | null } | null) => { if (d?.url) setReserva(d.url) })
-      .catch(() => { /* sem foto de reserva: fica o ícone */ })
-    return () => ctrl.abort()
-  }, [produto.ml_thumbnail, produto.nome_canonico])
-  const src = produto.ml_thumbnail ?? reserva
+  const src = produto.ml_thumbnail
   return { src: src && !quebrou ? src : null, aoQuebrar: () => setQuebrou(true) }
 }
 

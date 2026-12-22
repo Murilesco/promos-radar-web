@@ -11,7 +11,7 @@ export const appConfig = {
   slug: process.env.NEXT_PUBLIC_APP_SLUG || process.env.APP_SLUG || 'promos-radar',
   descricao: 'Compare preços e receba alertas de promoções de várias lojas.',
   /** Rotas abertas, sem login (src/proxy.ts). Aceita caminho exato ou prefixo com «/*». */
-  rotasPublicas: ['/', '/login', '/redefinir-senha', '/produto/*', '/api/auth/*', '/auth/callback', '/api/produtos', '/api/thumbnail'] as readonly string[],
+  rotasPublicas: ['/', '/login', '/redefinir-senha', '/produto/*', '/api/auth/*', '/auth/callback', '/api/produtos'] as readonly string[],
 } as const
 
 export type AppConfig = typeof appConfig
