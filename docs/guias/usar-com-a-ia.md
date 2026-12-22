@@ -61,6 +61,7 @@ Agente novo: crie `.claude/agents/<nome>.md`. **Cuidado com o YAML do topo:** se
 
 - `/fechar [PR]`: confere, junta o PR na `main` e, se mexeu no app, faz o ensaio e **pede o seu «sim»** antes de publicar.
 - `/investigar-erro [descrição]`: reproduz, testa hipóteses uma por vez e só propõe correção depois de provar a causa.
+- `/pesquisar-antes [o que precisa]`: antes de construir, procura no projeto, em bibliotecas, skills e no GitHub; compara e decide entre usar pronto, estender, combinar ou construir.
 
 ## 5. Como conversar para dar certo
 

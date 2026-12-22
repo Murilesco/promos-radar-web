@@ -79,4 +79,4 @@ Pilha: Next.js 16 (App Router) + TypeScript estrito, Supabase na nuvem (Postgres
 - Diagnóstico de adoção e achados: `docs/diagnostico-2026-12-14.md`. Pendências: `docs/debito-tecnico.md`.
 - Convenções por assunto: `docs/arquitetura/convencoes-por-dominio.md`. Decisões: `docs/decisoes/`.
 - SQL da view do catálogo (feito no Supabase antes do versionamento): `docs/banco/catalogo_com_ofertas_materialized.sql`.
-- Agentes especialistas: `.claude/agents/`. Skills: `/fechar`, `/investigar-erro`.
+- Agentes especialistas: `.claude/agents/`. Skills: `/fechar`, `/investigar-erro`, `/pesquisar-antes`.

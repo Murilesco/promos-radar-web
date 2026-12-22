@@ -31,8 +31,12 @@ Lugares que costumam esconder a causa neste projeto:
 ## 3. Causa e correção
 
 - Declare a causa com a evidência que a prova. Se ficou só provável, diga «provável» e o que falta para confirmar.
+- **Teste primeiro:** antes de corrigir, escreva o teste que reproduz o erro e rode-o. Ele precisa **falhar pelo motivo
+  certo** (a mensagem bate com o erro, não é erro de digitação no próprio teste). Teste que já nasce passando não prova nada.
+  Quando não der para automatizar (tela, serviço externo), anote o passo manual exato e o resultado observado.
 - Proponha a **menor** correção. Se toca banco, login ou permissão, descreva o risco antes de aplicar.
-- Aplique, rode o mesmo passo de reprodução e mostre que passou. Acrescente um teste que teria pegado o erro (e a contraprova, se for trava).
+- Aplique e rode **o mesmo teste**: agora passa. Rode também a suíte (`npm run test:unit`) para ver que nada mais quebrou
+  (e a contraprova, se for trava).
 
 ## 4. Relatório (curto)
 
