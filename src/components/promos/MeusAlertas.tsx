@@ -57,11 +57,12 @@ export function MeusAlertas() {
     onError: (e: Error) => setErroForm(e.message),
   })
 
-  // remover = desativar (o registro fica, com ativo = false); a lista volta atrás se o banco recusar
+  // remover = apagar (a RLS da tabela só permite DELETE do próprio alerta; UPDATE não tem regra e afetava 0 linhas
+  // sem erro). O select confirma que a linha saiu; a lista volta atrás se o banco recusar
   const desativar = useMutation({
     mutationFn: async (id: number) => {
-      const { error } = await getClient().from('alertas_usuarios').update({ ativo: false }).eq('id', id)
-      if (error) throw new Error('Não foi possível remover o alerta.')
+      const { data, error } = await getClient().from('alertas_usuarios').delete().eq('id', id).select('id')
+      if (error || !data?.length) throw new Error('Não foi possível remover o alerta.')
     },
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: PROMOS_KEYS.alertas() })
