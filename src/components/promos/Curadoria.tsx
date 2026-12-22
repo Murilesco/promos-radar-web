@@ -146,12 +146,6 @@ export function Curadoria() {
     onError: (e: Error) => toast.error(e.message),
   })
 
-  const atualizarVista = useMutation({
-    mutationFn: () => postar('/api/curadoria/atualizar-vista', {}),
-    onSuccess: () => toast.success('Catálogo da página inicial atualizado.'),
-    onError: (e: Error) => toast.error(e.message),
-  })
-
   function buscar(e: FormEvent) {
     e.preventDefault()
     const t = texto.trim()
@@ -181,11 +175,10 @@ export function Curadoria() {
         <Button type="button" variant="outline" disabled={!termo || organizar.isPending} onClick={() => organizar.mutate()} title="Roda os agentes de matching e deduplicação só para este termo">
           <Zap className="mr-1 h-4 w-4" /> {organizar.isPending ? 'Organizando…' : 'Organizar agora'}
         </Button>
-        <Button type="button" variant="outline" disabled={atualizarVista.isPending} onClick={() => atualizarVista.mutate()} title="Refaz o resumo da página inicial com os vínculos novos">
-          {atualizarVista.isPending ? 'Atualizando…' : 'Atualizar catálogo'}
-        </Button>
       </form>
-      <p className="text-xs text-[var(--ds-text-3)]">Dica: aspas para frase exata (&quot;Air Fryer EOS&quot;), - para excluir uma palavra.</p>
+      <p className="text-xs text-[var(--ds-text-3)]">
+        Dica: aspas para frase exata (&quot;Air Fryer EOS&quot;), - para excluir uma palavra. Vínculos novos aparecem na página inicial em até 2 horas (o banco atualiza o catálogo sozinho).
+      </p>
 
       {!termo ? (
         <DsEmptyState title="Busque um termo para começar" description="Os anúncios aparecem agrupados pelo produto do catálogo a que estão ligados." />

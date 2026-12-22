@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 const TAMANHO_PAGINA = 24 // mesmo valor de lib/promos/consultas.ts
 
 const ORDENS: { id: OrdemProdutos; rotulo: string }[] = [
+  { id: 'relevancia', rotulo: 'Mais relevantes' },
   { id: 'recente', rotulo: 'Mais recentes' },
   { id: 'menor_preco', rotulo: 'Menor preço' },
   { id: 'mais_ofertas', rotulo: 'Mais ofertas' },
@@ -44,7 +45,7 @@ async function buscarPagina(busca: string, ordem: OrdemProdutos, offset: number)
 export function ListaProdutos() {
   const [texto, setTexto] = useState('')
   const [busca, setBusca] = useState('')
-  const [ordem, setOrdem] = useState<OrdemProdutos>('recente')
+  const [ordem, setOrdem] = useState<OrdemProdutos>('relevancia')
   const [visualizacao, setVisualizacao] = useState<Visualizacao>('grade')
   const sentinela = useRef<HTMLDivElement>(null)
 
@@ -54,9 +55,13 @@ export function ListaProdutos() {
     return () => clearTimeout(t)
   }, [texto])
 
+  // «Mais relevantes» só existe com texto buscado; sem busca, a lista abre pelas mais recentes
+  const ordemEfetiva: OrdemProdutos = !busca && ordem === 'relevancia' ? 'recente' : ordem
+  const ordensVisiveis = busca ? ORDENS : ORDENS.filter((o) => o.id !== 'relevancia')
+
   const consulta = useInfiniteQuery({
-    queryKey: PROMOS_KEYS.produtos(busca, ordem),
-    queryFn: ({ pageParam }) => buscarPagina(busca, ordem, pageParam),
+    queryKey: PROMOS_KEYS.produtos(busca, ordemEfetiva),
+    queryFn: ({ pageParam }) => buscarPagina(busca, ordemEfetiva, pageParam),
     initialPageParam: 0,
     getNextPageParam: (ultima, todas) => (ultima.length === TAMANHO_PAGINA ? todas.length * TAMANHO_PAGINA : undefined),
   })
@@ -86,8 +91,8 @@ export function ListaProdutos() {
           />
         </div>
         <div className="flex gap-1" role="group" aria-label="Ordenar por">
-          {ORDENS.map((o) => (
-            <Button key={o.id} size="sm" variant={ordem === o.id ? 'default' : 'outline'} aria-pressed={ordem === o.id} onClick={() => setOrdem(o.id)}>
+          {ordensVisiveis.map((o) => (
+            <Button key={o.id} size="sm" variant={ordemEfetiva === o.id ? 'default' : 'outline'} aria-pressed={ordemEfetiva === o.id} onClick={() => setOrdem(o.id)}>
               {o.rotulo}
             </Button>
           ))}

@@ -16,7 +16,8 @@ export interface ProdutoComOfertas {
   ultima_oferta: string | null
 }
 
-export type OrdemProdutos = 'recente' | 'menor_preco' | 'mais_ofertas'
+/** relevancia só vale com texto buscado; sem busca, o site usa recente. */
+export type OrdemProdutos = 'relevancia' | 'recente' | 'menor_preco' | 'mais_ofertas'
 
 /** Produto do catálogo (catalogo_produtos). id = null: ainda não gravado (formulário de produto novo). */
 export interface ProdutoCatalogo {

@@ -28,29 +28,41 @@ BEGIN
 END
 $$;
 
-GRANT anon, authenticated, service_role TO authenticator;
+-- Schema do login e funções auth.*: só onde ninguém cuida deles (Docker local, PGlite das travas).
+-- No Supabase da nuvem o schema auth e as funções já existem e são do Supabase: mexer neles dá
+-- «must be able to SET ROLE supabase_auth_admin» (ensaio em produção, 22/12/2026).
+DO $auth$
+BEGIN
+  IF to_regprocedure('auth.uid()') IS NOT NULL THEN
+    RAISE NOTICE '0001: schema auth já existe (Supabase); parte de login pulada';
+    RETURN;
+  END IF;
 
--- Schema do login. O serviço de login cria as tabelas dele (auth.users etc.) ao iniciar.
-CREATE SCHEMA IF NOT EXISTS auth AUTHORIZATION supabase_auth_admin;
-GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+  GRANT anon, authenticated, service_role TO authenticator;
 
--- Dados do token do pedido atual (a API grava em request.jwt.claims a cada pedido).
-CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb
-LANGUAGE sql STABLE AS $$
-  SELECT coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
-$$;
+  -- O serviço de login cria as tabelas dele (auth.users etc.) ao iniciar.
+  CREATE SCHEMA IF NOT EXISTS auth AUTHORIZATION supabase_auth_admin;
+  GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid
-LANGUAGE sql STABLE AS $$
-  SELECT nullif(auth.jwt() ->> 'sub', '')::uuid
-$$;
+  -- Dados do token do pedido atual (a API grava em request.jwt.claims a cada pedido).
+  CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb
+  LANGUAGE sql STABLE AS $$
+    SELECT coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
+  $$;
 
-CREATE OR REPLACE FUNCTION auth.role() RETURNS text
-LANGUAGE sql STABLE AS $$
-  SELECT nullif(auth.jwt() ->> 'role', '')
-$$;
+  CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid
+  LANGUAGE sql STABLE AS $$
+    SELECT nullif(auth.jwt() ->> 'sub', '')::uuid
+  $$;
 
-GRANT EXECUTE ON FUNCTION auth.jwt(), auth.uid(), auth.role() TO anon, authenticated, service_role;
+  CREATE OR REPLACE FUNCTION auth.role() RETURNS text
+  LANGUAGE sql STABLE AS $$
+    SELECT nullif(auth.jwt() ->> 'role', '')
+  $$;
+
+  GRANT EXECUTE ON FUNCTION auth.jwt(), auth.uid(), auth.role() TO anon, authenticated, service_role;
+END
+$auth$;
 
 -- Schema public: todos os três papéis enxergam; o que cada um pode FAZER é decidido por RLS.
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
