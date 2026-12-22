@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { useInfiniteQuery } from '@tanstack/react-query'
-import { LayoutGrid, Grid3x3, List, Search } from 'lucide-react'
+import Link from 'next/link'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { History, LayoutGrid, Grid3x3, List, Search } from 'lucide-react'
 import { DsAlert } from '@/components/ds/feedback/ds-alert'
 import { DsEmptyState } from '@/components/ds/feedback/ds-empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -10,6 +12,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { CardProduto, type Visualizacao } from './CardProduto'
 import { PROMOS_KEYS } from '@/lib/promos/chaves'
+import { formatarData, formatarPreco, formatarTempo } from '@/lib/promos/formatar'
+import type { ResumoHistorico } from '@/lib/promos/historico'
 import type { OrdemProdutos, ProdutoComOfertas } from '@/lib/promos/tipos'
 import { cn } from '@/lib/utils'
 
@@ -42,10 +46,51 @@ async function buscarPagina(busca: string, ordem: OrdemProdutos, offset: number)
   return r.json()
 }
 
+async function buscarHistorico(busca: string): Promise<{ total: number; resumo: ResumoHistorico | null }> {
+  const r = await fetch(`/api/historico?${new URLSearchParams({ busca })}`)
+  if (!r.ok) throw new Error('Não foi possível carregar o histórico.')
+  return r.json()
+}
+
+/**
+ * Menor preço já visto pelo texto das ofertas, inclusive as que não estão ligadas a um produto do catálogo
+ * (ex.: «q990h»). Some quando não há oferta; erro não atrapalha a lista.
+ */
+function ResumoDaBusca({ busca }: { busca: string }) {
+  const { data } = useQuery({ queryKey: PROMOS_KEYS.historico(busca), queryFn: () => buscarHistorico(busca) })
+  const resumo = data?.resumo
+  if (!resumo) return null
+  return (
+    <Link
+      href={`/produto/${encodeURIComponent(busca)}`}
+      className="flex flex-col gap-1 rounded-xl border border-[var(--ds-primary)] bg-[var(--ds-primary-dim)] p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+    >
+      <span className="flex items-start gap-2">
+        <History aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ds-primary)]" />
+        <span>
+          Menor preço já visto para «{busca}»: <strong className="text-[var(--ds-primary)]">{formatarPreco(resumo.menor.preco)}</strong>
+          {' '}em {formatarData(resumo.menor.data_criacao)}{resumo.menor.loja_nome && ` (${resumo.menor.loja_nome})`}
+          <span className="text-[var(--ds-text-3)]"> · {data.total} oferta{data.total === 1 ? '' : 's'} · última {formatarTempo(resumo.ultimo.data_criacao)} por {formatarPreco(resumo.ultimo.preco)}</span>
+        </span>
+      </span>
+      <span className="shrink-0 font-semibold text-[var(--ds-primary)]">Ver histórico →</span>
+    </Link>
+  )
+}
+
+const ORDENS_VALIDAS = new Set<string>(ORDENS.map((o) => o.id))
+
 export function ListaProdutos() {
-  const [texto, setTexto] = useState('')
-  const [busca, setBusca] = useState('')
-  const [ordem, setOrdem] = useState<OrdemProdutos>('relevancia')
+  // busca e ordem ficam no endereço (?q=&ordem=): dá para voltar, recarregar e mandar o link para alguém
+  const router = useRouter()
+  const pathname = usePathname()
+  const params = useSearchParams()
+  const [texto, setTexto] = useState(() => params.get('q') ?? '')
+  const [busca, setBusca] = useState(() => (params.get('q') ?? '').trim())
+  const [ordem, setOrdem] = useState<OrdemProdutos>(() => {
+    const o = params.get('ordem')
+    return o && ORDENS_VALIDAS.has(o) ? (o as OrdemProdutos) : 'relevancia'
+  })
   const [visualizacao, setVisualizacao] = useState<Visualizacao>('grade')
   const sentinela = useRef<HTMLDivElement>(null)
 
@@ -54,6 +99,14 @@ export function ListaProdutos() {
     const t = setTimeout(() => setBusca(texto.trim()), 400)
     return () => clearTimeout(t)
   }, [texto])
+
+  useEffect(() => {
+    const novo = new URLSearchParams()
+    if (busca) novo.set('q', busca)
+    if (ordem !== 'relevancia') novo.set('ordem', ordem)
+    const qs = novo.toString()
+    if (qs !== params.toString()) router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+  }, [busca, ordem, pathname, params, router])
 
   // «Mais relevantes» só existe com texto buscado; sem busca, a lista abre pelas mais recentes
   const ordemEfetiva: OrdemProdutos = !busca && ordem === 'relevancia' ? 'recente' : ordem
@@ -99,6 +152,8 @@ export function ListaProdutos() {
         </div>
       </div>
 
+      {busca && <ResumoDaBusca busca={busca} />}
+
       <div className="flex items-center justify-between text-xs text-[var(--ds-text-3)]">
         <span>{consulta.isSuccess ? `${produtos.length}${hasNextPage ? '+' : ''} produtos` : ''}</span>
         <div className="flex gap-1" role="group" aria-label="Visualização">
@@ -131,8 +186,8 @@ export function ListaProdutos() {
         </DsAlert>
       ) : produtos.length === 0 ? (
         <DsEmptyState
-          title={busca ? `Nada encontrado para «${busca}»` : 'Nenhum produto com ofertas no momento'}
-          description={busca ? 'Tente outra palavra, ou só a marca ou o modelo.' : 'Volte mais tarde: as ofertas chegam ao longo do dia.'}
+          title={busca ? `Nenhum produto do catálogo para «${busca}»` : 'Nenhum produto com ofertas no momento'}
+          description={busca ? 'Se houver ofertas com esse texto, o histórico aparece no quadro acima. Tente também só a marca ou o modelo.' : 'Volte mais tarde: as ofertas chegam ao longo do dia.'}
         />
       ) : (
         <>

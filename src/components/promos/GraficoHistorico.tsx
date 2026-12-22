@@ -18,7 +18,10 @@ const PERIODOS = [
 const rotuloDia = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`
 
 export function GraficoHistorico({ ofertas }: { ofertas: Pick<Oferta, 'preco' | 'data_criacao'>[] }) {
-  const [dias, setDias] = useState<number | null>(30)
+  // abre no menor período com pelo menos 2 dias de preço; produto só com ofertas antigas abre em «Tudo»
+  const [dias, setDias] = useState<number | null>(
+    () => PERIODOS.find((p) => p.dias !== null && serieMenorPrecoPorDia(ofertas, p.dias).length >= 2)?.dias ?? null,
+  )
   const serie = useMemo(() => serieMenorPrecoPorDia(ofertas, dias), [ofertas, dias])
 
   return (
