@@ -111,7 +111,7 @@ export async function ofertasDoProduto(produto: ProdutoDetalhe | null, nome: str
  * Post de cupom («Cupom Shopee R$ 20 off») não é preço de produto: sai, a não ser que a busca peça cupom.
  * O texto vai como parâmetro da função, não como filtro do PostgREST.
  */
-const RE_CUPOM = /cupo(m|ns)/i
+const RE_CUPOM = /\bcupo(m|ns)\b/i
 
 export async function historicoPorTexto(busca: string): Promise<Oferta[]> {
   if (!busca.trim()) return []
