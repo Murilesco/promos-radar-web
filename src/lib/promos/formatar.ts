@@ -11,7 +11,7 @@ export function formatarPreco(valor: number | null | undefined): string {
   return moeda.format(valor)
 }
 
-/** «agora», «há 5h», «há 3d». `agora` é parâmetro para o teste não depender do relógio. */
+/** «agora», «há 5h», «há 3d», «há 2 meses», «há 1 ano». `agora` é parâmetro para o teste não depender do relógio. */
 export function formatarTempo(iso: string | null | undefined, agora: number = Date.now()): string {
   if (!iso) return ''
   const momento = new Date(iso).getTime()
@@ -19,7 +19,33 @@ export function formatarTempo(iso: string | null | undefined, agora: number = Da
   const horas = Math.floor((agora - momento) / 3_600_000)
   if (horas < 1) return 'agora'
   if (horas < 24) return `há ${horas}h`
-  return `há ${Math.floor(horas / 24)}d`
+  const dias = Math.floor(horas / 24)
+  if (dias < 30) return `há ${dias}d`
+  const meses = Math.floor(dias / 30.44)
+  if (meses < 12) return `há ${meses} ${meses === 1 ? 'mês' : 'meses'}`
+  const anos = Math.floor(dias / 365.25)
+  return `há ${anos} ano${anos === 1 ? '' : 's'}`
+}
+
+const mesAno = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, month: 'short', year: 'numeric' })
+
+/** «mai/2025»: quando a oferta foi vista, curto o bastante para o card. */
+export function formatarMesAno(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const partes = mesAno.formatToParts(d)
+  const mes = (partes.find((x) => x.type === 'month')?.value ?? '').replace('.', '')
+  return `${mes}/${partes.find((x) => x.type === 'year')?.value ?? ''}`
+}
+
+const data = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, day: '2-digit', month: '2-digit', year: 'numeric' })
+
+/** «24/11/2026», no fuso do negócio. */
+export function formatarData(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '—' : data.format(d)
 }
 
 export function formatarDataHora(iso: string | null | undefined): string {

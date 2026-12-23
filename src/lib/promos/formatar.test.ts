@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { descontoPercentual, formatarPreco, formatarTempo, lerPreco, linkSeguro } from './formatar'
+import { descontoPercentual, formatarData, formatarMesAno, formatarPreco, formatarTempo, lerPreco, linkSeguro } from './formatar'
 
 describe('lerPreco', () => {
   it('aceita o jeito brasileiro e o com ponto', () => {
@@ -31,6 +31,26 @@ describe('formatarTempo', () => {
   it('horas', () => expect(formatarTempo('2026-12-14T07:00:00Z', agora)).toBe('há 5h'))
   it('dias', () => expect(formatarTempo('2026-12-11T12:00:00Z', agora)).toBe('há 3d'))
   it('data inválida não quebra', () => expect(formatarTempo('lixo', agora)).toBe(''))
+  it('meses, no singular e no plural', () => {
+    expect(formatarTempo('2026-11-10T12:00:00Z', agora)).toBe('há 1 mês')
+    expect(formatarTempo('2026-08-14T12:00:00Z', agora)).toBe('há 4 meses')
+  })
+  it('anos: «há 1158d» vira «há 3 anos»', () => {
+    expect(formatarTempo('2025-10-01T12:00:00Z', agora)).toBe('há 1 ano')
+    expect(formatarTempo('2023-10-12T12:00:00Z', agora)).toBe('há 3 anos')
+  })
+})
+
+describe('formatarMesAno', () => {
+  it('mês curto e ano, no fuso do Brasil', () => {
+    expect(formatarMesAno('2025-05-20T12:00:00Z')).toBe('mai/2025')
+    // 01/06 às 01h UTC ainda é 31/05 em Brasília
+    expect(formatarMesAno('2025-06-01T01:00:00Z')).toBe('mai/2025')
+  })
+  it('sem data ou inválida, vazio', () => {
+    expect(formatarMesAno(null)).toBe('')
+    expect(formatarMesAno('lixo')).toBe('')
+  })
 })
 
 describe('descontoPercentual', () => {
@@ -48,4 +68,9 @@ describe('linkSeguro', () => {
     expect(linkSeguro('data:text/html,oi')).toBeNull()
   })
   it('recusa texto que não é endereço', () => expect(linkSeguro('loja.com')).toBeNull())
+})
+
+describe('formatarData', () => {
+  it('dia/mês/ano no fuso do Brasil', () => expect(formatarData('2026-11-25T02:00:00Z')).toBe('24/11/2026'))
+  it('sem data, travessão', () => expect(formatarData(null)).toBe('—'))
 })

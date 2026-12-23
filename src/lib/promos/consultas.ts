@@ -92,14 +92,25 @@ type LinhaOferta = Omit<Oferta, 'loja_nome'> & { lojas: { nome: string } | null 
 
 /** Ofertas do produto (pelo vínculo id_catalogo), mais recentes primeiro; sem produto no catálogo, busca pelo texto. */
 export async function ofertasDoProduto(produto: ProdutoDetalhe | null, nome: string): Promise<Oferta[]> {
-  const supabase = createServiceClient()
-  const colunas = 'id, produto, preco, preco_de, link, data_criacao, lojas(nome)'
-  let q = supabase.from('promocoes').select(colunas).not('preco', 'is', null)
-  q = produto ? q.eq('id_catalogo', produto.id) : q.ilike('produto', `%${nome.replace(/[%_\\]/g, '')}%`)
-  const { data, error } = await q.order('data_criacao', { ascending: false }).limit(produto ? 300 : 200)
+  if (!produto) return historicoPorTexto(nome)
+  const { data, error } = await createServiceClient()
+    .from('promocoes').select('id, produto, preco, preco_de, link, data_criacao, lojas(nome)').not('preco', 'is', null)
+    .eq('id_catalogo', produto.id).order('data_criacao', { ascending: false }).limit(300)
   if (error) throw new Error(`ofertas: ${error.message}`)
-  const chaves = produto ? palavrasChave(produto.nome_canonico) : []
+  const chaves = palavrasChave(produto.nome_canonico)
   return ((data ?? []) as unknown as LinhaOferta[])
     .filter((o) => ofertaRelevante(o.produto, chaves))
     .map(({ lojas, ...o }) => ({ ...o, loja_nome: lojas?.nome ?? null }))
+}
+
+/**
+ * Ofertas cujo texto tem TODAS as palavras buscadas (função historico_por_texto, migration 0016), ligadas ou não a
+ * um produto do catálogo: «q990h» acha «HW-Q990H» e não acha «Q990D». Mais recentes primeiro, até 300.
+ * O texto vai como parâmetro da função, não como filtro do PostgREST.
+ */
+export async function historicoPorTexto(busca: string): Promise<Oferta[]> {
+  if (!busca.trim()) return []
+  const { data, error } = await createServiceClient().rpc('historico_por_texto', { p_busca: busca.slice(0, 120), p_limite: 300 })
+  if (error) throw new Error(`histórico: ${error.message}`)
+  return ((data ?? []) as Oferta[]).map((o) => ({ ...o, preco: o.preco === null ? null : Number(o.preco), preco_de: o.preco_de === null ? null : Number(o.preco_de) }))
 }

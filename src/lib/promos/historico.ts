@@ -24,3 +24,56 @@ export function serieMenorPrecoPorDia(ofertas: Pick<Oferta, 'preco' | 'data_cria
   }
   return [...porDia.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dia, menor]) => ({ dia, menor }))
 }
+
+export interface PrecoVisto {
+  preco: number
+  data_criacao: string
+  loja_nome: string | null
+}
+
+export interface ResumoHistorico {
+  /** menor preço de toda a história (no empate, o mais recente) */
+  menor: PrecoVisto
+  /** oferta mais recente */
+  ultimo: PrecoVisto
+  /** preço do meio de todas as ofertas: não se deixa puxar por um preço errado muito alto ou muito baixo */
+  mediana: number
+  /** o último preço comparado com a mediana; null com menos de 3 ofertas (pouco histórico para julgar) */
+  avaliacao: 'abaixo' | 'na_media' | 'acima' | null
+}
+
+/** Faixa em torno da mediana que ainda conta como «na média» (5% para cada lado). */
+const FAIXA_MEDIA = 0.05
+
+/** Resumo para a pessoa julgar se o preço é bom, como no histórico do Buscapé. null sem nenhuma oferta com preço. */
+export function resumirHistorico(ofertas: Pick<Oferta, 'preco' | 'data_criacao' | 'loja_nome'>[]): ResumoHistorico | null {
+  const validas = ofertas
+    .filter((o): o is PrecoVisto => o.preco !== null && o.preco > 0 && !!o.data_criacao && !Number.isNaN(new Date(o.data_criacao).getTime()))
+    .map((o) => ({ preco: o.preco, data_criacao: o.data_criacao, loja_nome: o.loja_nome }))
+  if (validas.length === 0) return null
+  const quando = (o: PrecoVisto) => new Date(o.data_criacao).getTime()
+  const ultimo = validas.reduce((a, b) => (quando(b) > quando(a) ? b : a))
+  const menor = validas.reduce((a, b) => (b.preco < a.preco || (b.preco === a.preco && quando(b) > quando(a)) ? b : a))
+  const precos = validas.map((o) => o.preco).sort((a, b) => a - b)
+  const meio = Math.floor(precos.length / 2)
+  const mediana = precos.length % 2 ? precos[meio]! : (precos[meio - 1]! + precos[meio]!) / 2
+  let avaliacao: ResumoHistorico['avaliacao'] = null
+  if (validas.length >= 3) {
+    avaliacao = ultimo.preco < mediana * (1 - FAIXA_MEDIA) ? 'abaixo' : ultimo.preco > mediana * (1 + FAIXA_MEDIA) ? 'acima' : 'na_media'
+  }
+  return { menor, ultimo, mediana, avaliacao }
+}
+
+const RE_COMBO = /(\bcombo\b|\bkit\b| \+ )/i
+const RE_ACESSORIO = /\b(capa|capinha|case|pel[ií]cula|protetor|skin|suporte|cabo|carregador|controle|refil|adaptador)\b/i
+
+/**
+ * Anúncio que cita o produto mas não é ele sozinho: combo («Smart TV + Soundbar Q990H») ou acessório («Controle para
+ * Soundbar Q990H»). Fica fora do menor preço e da média, senão o controle de R$ 52 vira «menor preço da Q990H».
+ * Se a própria busca pede combo/acessório («controle q990h»), o anúncio conta normalmente.
+ */
+export function ehComboOuAcessorio(texto: string | null, busca: string): boolean {
+  if (!texto) return false
+  if (RE_COMBO.test(texto) && !RE_COMBO.test(` ${busca} `)) return true
+  return RE_ACESSORIO.test(texto) && !RE_ACESSORIO.test(busca)
+}

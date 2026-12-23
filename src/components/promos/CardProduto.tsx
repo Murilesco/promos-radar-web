@@ -48,8 +48,8 @@ export function CardProduto({ produto, visualizacao }: { produto: ProdutoComOfer
             <p className="line-clamp-2 text-sm font-medium">{produto.nome_canonico}</p>
           </div>
           <div className="shrink-0 text-right">
-            <p className="font-semibold text-[var(--ds-primary)]">{formatarPreco(produto.melhor_preco)}</p>
-            <p className="text-xs text-[var(--ds-text-3)]">{ofertas}</p>
+            <p className="font-semibold text-[var(--ds-primary)]" title="Menor preço já visto">{formatarPreco(produto.melhor_preco)}</p>
+            <p className="text-xs text-[var(--ds-text-3)]">{ofertas}{produto.ultima_oferta && ` · última ${formatarTempo(produto.ultima_oferta)}`}</p>
           </div>
         </article>
       </Link>
@@ -64,12 +64,12 @@ export function CardProduto({ produto, visualizacao }: { produto: ProdutoComOfer
         <div className={cn('flex flex-1 flex-col gap-1', compacto ? 'p-2' : 'p-3')}>
           {!compacto && produto.marca && <p className="text-xs text-[var(--ds-text-3)]">{produto.marca}</p>}
           <p className={cn('line-clamp-2 flex-1 font-medium leading-snug', compacto ? 'text-xs' : 'text-sm')}>{produto.nome_canonico}</p>
-          {!compacto && <p className="text-xs text-[var(--ds-text-3)]">a partir de</p>}
+          {!compacto && <p className="text-xs text-[var(--ds-text-3)]">menor preço já visto</p>}
           <p className={cn('font-semibold text-[var(--ds-primary)]', compacto ? 'text-sm' : 'text-lg')}>{formatarPreco(produto.melhor_preco)}</p>
           {!compacto && (
             <div className="flex items-center justify-between border-t border-[var(--ds-border)] pt-1.5 text-xs text-[var(--ds-text-3)]">
               <span>{ofertas}</span>
-              <span>{formatarTempo(produto.ultima_oferta)}</span>
+              <span title="Última oferta vista">{produto.ultima_oferta ? `última ${formatarTempo(produto.ultima_oferta)}` : ''}</span>
             </div>
           )}
         </div>
