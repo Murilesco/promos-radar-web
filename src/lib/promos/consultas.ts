@@ -42,7 +42,9 @@ async function buscarComRelevancia(busca: string, ordem: OrdemProdutos, offset: 
 }
 
 async function listarSemBusca(ordem: OrdemProdutos, offset: number): Promise<ProdutoComOfertas[]> {
-  let q = createServiceClient().from('catalogo_com_ofertas').select(COLUNAS_PRODUTO).range(offset, offset + TAMANHO_PAGINA - 1)
+  // oculto = coluna calculada da migration 0017 (cupons e frases dos canais que viraram «produto»)
+  let q = createServiceClient().from('catalogo_com_ofertas').select(COLUNAS_PRODUTO).is('oculto', false)
+    .range(offset, offset + TAMANHO_PAGINA - 1)
 
   if (ordem === 'menor_preco') {
     q = q.not('melhor_preco', 'is', null).gt('melhor_preco', 0).order('melhor_preco', { ascending: true })
@@ -106,11 +108,15 @@ export async function ofertasDoProduto(produto: ProdutoDetalhe | null, nome: str
 /**
  * Ofertas cujo texto tem TODAS as palavras buscadas (função historico_por_texto, migration 0016), ligadas ou não a
  * um produto do catálogo: «q990h» acha «HW-Q990H» e não acha «Q990D». Mais recentes primeiro, até 300.
+ * Post de cupom («Cupom Shopee R$ 20 off») não é preço de produto: sai, a não ser que a busca peça cupom.
  * O texto vai como parâmetro da função, não como filtro do PostgREST.
  */
+const RE_CUPOM = /cupo(m|ns)/i
+
 export async function historicoPorTexto(busca: string): Promise<Oferta[]> {
   if (!busca.trim()) return []
   const { data, error } = await createServiceClient().rpc('historico_por_texto', { p_busca: busca.slice(0, 120), p_limite: 300 })
   if (error) throw new Error(`histórico: ${error.message}`)
-  return ((data ?? []) as Oferta[]).map((o) => ({ ...o, preco: o.preco === null ? null : Number(o.preco), preco_de: o.preco_de === null ? null : Number(o.preco_de) }))
+  const querCupom = RE_CUPOM.test(busca)
+  return ((data ?? []) as Oferta[]).filter((o) => querCupom || !RE_CUPOM.test(o.produto ?? '')).map((o) => ({ ...o, preco: o.preco === null ? null : Number(o.preco), preco_de: o.preco_de === null ? null : Number(o.preco_de) }))
 }
