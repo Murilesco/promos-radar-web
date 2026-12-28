@@ -13,6 +13,7 @@ import { appConfig } from '../app.config'
 import { APP_USER_EMAIL_HEADER, APP_USER_ID_HEADER, limparCabecalhosDeIdentidade } from '@/lib/auth/app-headers'
 import { jwksDoSupabase, verificarJwt, type UsuarioDoToken } from '@/lib/auth/jwt-local'
 import { decidir } from '@/lib/auth/rotas'
+import { log } from '@/lib/log'
 
 type CookieParaGravar = { name: string; value: string; options: CookieOptions }
 
@@ -35,14 +36,18 @@ async function usuarioDaSessao(req: NextRequest, cookiesParaGravar: CookieParaGr
   })
   // getSession lê o cookie (junta cookies em pedaços) e renova se expirou; a confiança vem da conferência abaixo.
   const { data: { session } } = await supabase.auth.getSession()
-  if (!session?.access_token) return null
+  if (!session?.access_token) {
+    log.warn('auth', 'cookie de sessão sem sessão legível')
+    return null
+  }
   try {
     return await verificarJwt(session.access_token, {
       jwks: segredo ? undefined : jwksDoSupabase(url),
       segredo,
       emissor: process.env.JWT_ISSUER || undefined,
     })
-  } catch {
+  } catch (e) {
+    process.stderr.write(`DEPURACAO-PROXY ${String(e)}\n`)
     return null
   }
 }
