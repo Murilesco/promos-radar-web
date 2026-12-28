@@ -1,7 +1,7 @@
 import 'server-only'
 import PDFDocument from 'pdfkit'
 import { descontoPercentual, formatarData, formatarDataHora, formatarPreco, formatarTempo } from './formatar'
-import { resumirHistorico, serieMenorPrecoPorDia, type ResumoHistorico } from './historico'
+import { nomeDoProduto, resumirHistorico, serieMenorPrecoPorDia, type ResumoHistorico } from './historico'
 
 /** Oferta como entra no PDF (mesmas colunas da página do produto). */
 export interface OfertaDoPdf {
@@ -39,16 +39,7 @@ const LARGURA = A4.largura - 2 * MARGEM
 
 type Doc = PDFKit.PDFDocument
 
-/** Nome para o título: o texto de anúncio mais frequente, sem o «(Lançamento 2026)» e o «| De» do fim. */
-export function nomeDoProduto(termo: string, ofertas: OfertaDoPdf[]): string {
-  const contagem = new Map<string, number>()
-  for (const o of ofertas) {
-    const nome = (o.produto ?? '').replace(/^\s*\([^)]*\)\s*/, '').replace(/\s*\|\s*[^|]*$/, '').trim()
-    if (nome) contagem.set(nome, (contagem.get(nome) ?? 0) + 1)
-  }
-  const melhor = [...contagem.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
-  return melhor && melhor.length <= 140 ? melhor : termo
-}
+export { nomeDoProduto }
 
 function caixa(doc: Doc, x: number, y: number, l: number, a: number, opcoes: { fundo?: string; borda?: string; raio?: number } = {}) {
   doc.save().roundedRect(x, y, l, a, opcoes.raio ?? 8)

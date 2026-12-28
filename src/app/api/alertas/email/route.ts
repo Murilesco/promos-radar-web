@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { historicoPorTexto } from '@/lib/promos/consultas'
 import { enviarEmailAlerta, type AnuncioDoEmail } from '@/lib/promos/email-alerta'
 import { ehComboOuAcessorio } from '@/lib/promos/historico'
-import { lojaPeloLink } from '@/lib/promos/loja-pelo-link'
+import { preencherLojas } from '@/lib/promos/loja-pelo-link'
 import { log } from '@/lib/log'
 
 export const dynamic = 'force-dynamic'
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
   try {
     anuncios = (await historicoPorTexto(termo)).filter((o) => !ehComboOuAcessorio(o.produto, termo)).slice(0, 50)
     // oferta sem loja no banco: descobre pelo link (encurtador → site da loja), para não aparecer «Loja» no e-mail
-    anuncios = await Promise.all(anuncios.map(async (o) => (o.loja_nome ? o : { ...o, loja_nome: await lojaPeloLink(o.link) })))
+    anuncios = await preencherLojas(anuncios, 50)
   } catch (e) {
     log.error('alertas', 'falha ao buscar anúncios para o e-mail', { erro: e })
   }

@@ -77,3 +77,14 @@ export function ehComboOuAcessorio(texto: string | null, busca: string): boolean
   if (RE_COMBO.test(texto) && !RE_COMBO.test(` ${busca} `)) return true
   return RE_ACESSORIO.test(texto) && !RE_ACESSORIO.test(busca)
 }
+
+/** Nome para o título: o texto de anúncio mais frequente, sem o «(Lançamento 2026)» e o «| De» do fim. */
+export function nomeDoProduto(termo: string, ofertas: Pick<Oferta, 'produto'>[]): string {
+  const contagem = new Map<string, number>()
+  for (const o of ofertas) {
+    const nome = (o.produto ?? '').replace(/^\s*\([^)]*\)\s*/, '').replace(/\s*\|\s*[^|]*$/, '').trim()
+    if (nome) contagem.set(nome, (contagem.get(nome) ?? 0) + 1)
+  }
+  const melhor = [...contagem.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+  return melhor && melhor.length <= 140 ? melhor : termo
+}
