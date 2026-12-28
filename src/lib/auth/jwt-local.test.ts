@@ -1,6 +1,13 @@
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose'
 import { describe, expect, it } from 'vitest'
-import { verificarJwt } from './jwt-local'
+import { jwksDoSupabase, verificarJwt } from './jwt-local'
+
+describe('jwksDoSupabase', () => {
+  it('aceita o endereço com BOM ou espaço em volta (variável colada de editor)', () => {
+    expect(() => jwksDoSupabase('﻿https://exemplo.supabase.co/ \n')).not.toThrow()
+    expect(() => jwksDoSupabase('https://exemplo.supabase.co')).not.toThrow()
+  })
+})
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres-ok'
 const chave = (s: string) => new TextEncoder().encode(s)
