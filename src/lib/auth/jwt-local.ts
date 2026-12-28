@@ -33,7 +33,8 @@ const cacheJwks = new Map<string, JWTVerifyGetKey>()
 
 /** Chaves públicas do Supabase, baixadas uma vez por processo (o jose renova sozinho quando a chave gira). */
 export function jwksDoSupabase(urlSupabase: string): JWTVerifyGetKey {
-  const url = `${urlSupabase.replace(/\/+$/, '')}/auth/v1/.well-known/jwks.json`
+  // trim: a variável da Vercel chegou com BOM (U+FEFF) no início e o servidor recusava todo login (28/12/2026)
+  const url = `${urlSupabase.trim().replace(/\/+$/, '')}/auth/v1/.well-known/jwks.json`
   let conjunto = cacheJwks.get(url)
   if (!conjunto) {
     conjunto = createRemoteJWKSet(new URL(url), { timeoutDuration: 5000, cooldownDuration: 30_000 })

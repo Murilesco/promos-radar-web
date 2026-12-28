@@ -47,7 +47,8 @@ async function usuarioDaSessao(req: NextRequest, cookiesParaGravar: CookieParaGr
       emissor: process.env.JWT_ISSUER || undefined,
     })
   } catch (e) {
-    process.stderr.write(`DEPURACAO-PROXY ${String(e)}\n`)
+    // sessão presente mas recusada: só o motivo vai ao log (nunca o token), para achar configuração errada
+    log.warn('auth', 'token de sessão recusado', { motivo: e instanceof Error ? `${e.name}: ${e.message}` : String(e) })
     return null
   }
 }
