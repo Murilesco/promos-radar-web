@@ -23,6 +23,12 @@ type Props = { params: Promise<{ nome: string }> }
 // preços mudam ao longo do dia: a página é refeita no máximo a cada 5 minutos
 export const revalidate = 300
 
+// lista vazia = nenhum produto montado na publicação, mas cada um fica guardado (ISR) depois da 1ª visita;
+// sem isto a rota com [nome] era montada do zero a cada visita (1–2 s, 28/12/2026)
+export function generateStaticParams(): { nome: string }[] {
+  return []
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const nome = decodeURIComponent((await params).nome)
   return { title: `${nome} — histórico de preço` }
