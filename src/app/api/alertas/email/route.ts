@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 import { exigirLogin } from '@/lib/auth/exigir-permissao'
-import { createClient, createServiceClient } from '@/lib/supabase/server'
-import { buscarAnunciosPorTermo } from '@/lib/promos/busca'
+import { createClient } from '@/lib/supabase/server'
+import { historicoPorTexto } from '@/lib/promos/consultas'
 import { enviarEmailAlerta, type AnuncioDoEmail } from '@/lib/promos/email-alerta'
+import { ehComboOuAcessorio } from '@/lib/promos/historico'
 import { log } from '@/lib/log'
 
 export const dynamic = 'force-dynamic'
@@ -34,11 +35,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ erro: 'O e-mail de confirmação só é enviado logo após criar o alerta.' }, { status: 409 })
   }
 
-  // anúncios são dado público: leitura com a chave de serviço pelo mesmo motivo de lib/promos/consultas.ts
-  const { data: anuncios } = await buscarAnunciosPorTermo<AnuncioDoEmail>(createServiceClient(), alerta.termo as string, {
-    colunas: 'produto, preco, data_criacao, link',
-    limite: 50,
-  })
+  // mesma busca do histórico do site («q990h» acha «HW-Q990H»), sem combos e acessórios; a busca antiga por palavra
+  // inteira no texto cru mandava «nenhum anúncio» para produto que o site mostrava (28/12/2026)
+  const termo = alerta.termo as string
+  let anuncios: AnuncioDoEmail[] = []
+  try {
+    anuncios = (await historicoPorTexto(termo)).filter((o) => !ehComboOuAcessorio(o.produto, termo)).slice(0, 50)
+  } catch (e) {
+    log.error('alertas', 'falha ao buscar anúncios para o e-mail', { erro: e })
+  }
   try {
     await enviarEmailAlerta({
       para: login.quem.userEmail,
