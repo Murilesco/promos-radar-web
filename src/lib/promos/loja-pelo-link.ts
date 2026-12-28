@@ -68,3 +68,23 @@ export async function lojaPeloLink(link: string | null): Promise<string | null> 
   }
   return null
 }
+
+const cacheLoja = new Map<string, string | null>()
+
+/**
+ * Preenche loja_nome das ofertas que vieram sem loja, pelo link. Segue no máximo `limite` links por chamada (as
+ * primeiras da lista) e lembra o resultado por processo, para a página não refazer os mesmos pedidos.
+ */
+export async function preencherLojas<T extends { link: string | null; loja_nome: string | null }>(ofertas: T[], limite = 40): Promise<T[]> {
+  let seguidos = 0
+  return Promise.all(ofertas.map(async (o) => {
+    if (o.loja_nome || !o.link) return o
+    const direto = lojaDoEndereco(o.link)
+    if (direto) return { ...o, loja_nome: direto }
+    if (cacheLoja.has(o.link)) return { ...o, loja_nome: cacheLoja.get(o.link) ?? null }
+    if (seguidos++ >= limite) return o
+    const loja = await lojaPeloLink(o.link)
+    cacheLoja.set(o.link, loja)
+    return { ...o, loja_nome: loja }
+  }))
+}
