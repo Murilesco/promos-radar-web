@@ -1,6 +1,24 @@
 import { diaLocal } from '@/lib/datas'
 import type { Oferta } from './tipos'
 
+/** Abaixo disto a oferta quase sempre é leitura errada (cupom, frete, preço da unidade). Igual à migration 0021. */
+const PRECO_MINIMO = 5
+/** Oferta abaixo de 1/4 do preço comum do produto é preço impossível («Mala Samsonite» de R$ 440 por R$ 0,01). */
+const FRACAO_DA_MEDIANA = 0.25
+
+/**
+ * Tira as ofertas com preço impossível (a mesma regra do melhor_preco da vista, migration 0021). Oferta sem preço
+ * fica: não entra no cálculo e quem a usa já a ignora.
+ */
+export function semPrecoImpossivel<T extends { preco: number | null }>(ofertas: T[]): T[] {
+  const precos = ofertas.map((o) => o.preco).filter((p): p is number => p !== null && p > 0).sort((a, b) => a - b)
+  if (precos.length === 0) return ofertas
+  const meio = Math.floor(precos.length / 2)
+  const mediana = precos.length % 2 ? precos[meio]! : (precos[meio - 1]! + precos[meio]!) / 2
+  const piso = Math.max(PRECO_MINIMO, mediana * FRACAO_DA_MEDIANA)
+  return ofertas.filter((o) => o.preco === null || o.preco >= piso)
+}
+
 export interface PontoHistorico {
   /** 'YYYY-MM-DD' no fuso do negócio */
   dia: string
