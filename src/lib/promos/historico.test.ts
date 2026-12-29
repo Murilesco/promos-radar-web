@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ehComboOuAcessorio, resumirHistorico, serieMenorPrecoPorDia } from './historico'
+import { ehComboOuAcessorio, resumirHistorico, semPrecoImpossivel, serieMenorPrecoPorDia } from './historico'
 
 const agora = Date.parse('2026-12-14T15:00:00Z')
 
@@ -69,5 +69,26 @@ describe('ehComboOuAcessorio', () => {
   })
   it('se a busca pede o acessório, ele conta', () => {
     expect(ehComboOuAcessorio('Controle remoto para Samsung Sound Bar HW-Q990H', 'controle q990h')).toBe(false)
+  })
+})
+
+describe('semPrecoImpossivel', () => {
+  const o = (preco: number | null) => ({ preco })
+
+  it('tira a oferta lida errado bem abaixo do preço comum (R$ 0,01 numa mala de R$ 440)', () => {
+    expect(semPrecoImpossivel([o(439.9), o(0.01), o(450), o(420)]).map((x) => x.preco)).toEqual([439.9, 450, 420])
+  })
+
+  it('tira oferta abaixo de R$ 5 mesmo quando todas são baixas (preço da unidade, frete)', () => {
+    expect(semPrecoImpossivel([o(1), o(1.04), o(0.99)])).toEqual([])
+  })
+
+  it('mantém desconto forte de verdade (até 75% abaixo do preço comum) e oferta sem preço', () => {
+    expect(semPrecoImpossivel([o(100), o(110), o(30), o(null)]).map((x) => x.preco)).toEqual([100, 110, 30, null])
+  })
+
+  it('lista vazia ou sem preço volta igual', () => {
+    expect(semPrecoImpossivel([])).toEqual([])
+    expect(semPrecoImpossivel([o(null)])).toEqual([o(null)])
   })
 })

@@ -8,6 +8,7 @@ import 'server-only'
  */
 import { createServiceClient } from '@/lib/supabase/server'
 import type { Oferta, OrdemProdutos, ProdutoComOfertas } from './tipos'
+import { semPrecoImpossivel } from './historico'
 
 export const TAMANHO_PAGINA = 24
 
@@ -100,15 +101,16 @@ export async function ofertasDoProduto(produto: ProdutoDetalhe | null, nome: str
     .eq('id_catalogo', produto.id).order('data_criacao', { ascending: false }).limit(300)
   if (error) throw new Error(`ofertas: ${error.message}`)
   const chaves = palavrasChave(produto.nome_canonico)
-  return ((data ?? []) as unknown as LinhaOferta[])
+  return semPrecoImpossivel(((data ?? []) as unknown as LinhaOferta[])
     .filter((o) => ofertaRelevante(o.produto, chaves))
-    .map(({ lojas, ...o }) => ({ ...o, loja_nome: lojas?.nome ?? null }))
+    .map(({ lojas, ...o }) => ({ ...o, loja_nome: lojas?.nome ?? null })))
 }
 
 /**
  * Ofertas cujo texto tem TODAS as palavras buscadas (função historico_por_texto, migration 0016), ligadas ou não a
  * um produto do catálogo: «q990h» acha «HW-Q990H» e não acha «Q990D». Mais recentes primeiro, até 300.
  * Post de cupom («Cupom Shopee R$ 20 off») não é preço de produto: sai, a não ser que a busca peça cupom.
+ * Preço impossível (abaixo de R$ 5 ou de 1/4 do preço comum) também sai: semPrecoImpossivel.
  * O texto vai como parâmetro da função, não como filtro do PostgREST.
  */
 const RE_CUPOM = /\bcupo(m|ns)\b/i
@@ -118,5 +120,5 @@ export async function historicoPorTexto(busca: string): Promise<Oferta[]> {
   const { data, error } = await createServiceClient().rpc('historico_por_texto', { p_busca: busca.slice(0, 120), p_limite: 300 })
   if (error) throw new Error(`histórico: ${error.message}`)
   const querCupom = RE_CUPOM.test(busca)
-  return ((data ?? []) as Oferta[]).filter((o) => querCupom || !RE_CUPOM.test(o.produto ?? '')).map((o) => ({ ...o, preco: o.preco === null ? null : Number(o.preco), preco_de: o.preco_de === null ? null : Number(o.preco_de) }))
+  return semPrecoImpossivel(((data ?? []) as Oferta[]).filter((o) => querCupom || !RE_CUPOM.test(o.produto ?? '')).map((o) => ({ ...o, preco: o.preco === null ? null : Number(o.preco), preco_de: o.preco_de === null ? null : Number(o.preco_de) })))
 }
